@@ -8,7 +8,7 @@
 <title>Proposta A — Mostrador</title>
 <style>
 *{box-sizing:border-box}
-html,body{margin:0;height:100%}
+html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none}
 body{display:flex;flex-direction:column;height:100dvh;overflow:hidden;-webkit-tap-highlight-color:transparent;
   padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
   background:#0e1116;color:#eef1f4;font:16px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--acc:#ff9f43}
@@ -56,7 +56,9 @@ body[data-conn="connecting"] .dot{background:#ffd65c;animation:pulse 1s ease-in-
 
 /* ---------- mostrador ---------- */
 .center{flex:1 1 auto;min-height:0;display:flex;align-items:center;justify-content:center;padding:0 8px}
-.dial{height:100%;max-height:min(94vw,380px);aspect-ratio:1;position:relative;container-type:size;min-height:180px}
+.dial{height:100%;max-height:min(94vw,380px);aspect-ratio:1;position:relative;container-type:size;min-height:180px;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.dial svg,.dial *{touch-action:none}
+.center{touch-action:none;overscroll-behavior:none}
 .dial svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
 .track{stroke:#262d37}
 .prog{stroke:var(--acc);transition:stroke-dashoffset .3s ease}
@@ -64,7 +66,8 @@ body.dragging .prog{transition:none}
 body[data-blocked="1"] .prog{stroke:#6b7480}
 body[data-conn="off"] .prog,body[data-conn="connecting"] .prog{display:none}
 .lim{fill:#b9c1ca;font:600 9px system-ui,sans-serif}
-#knob{fill:var(--acc);stroke:#0e1116;stroke-width:3}
+#knob{fill:var(--acc);stroke:#0e1116;stroke-width:3;transform-box:fill-box;transform-origin:center;transition:transform .15s ease}
+body.dragging #knob{transform:scale(1.5)}
 #knobG{transition:transform .3s ease}
 body.dragging #knobG{transition:none}
 #knobHit{fill:transparent;cursor:grab;touch-action:none}
@@ -172,6 +175,10 @@ body:not([data-m="2"]) #presets,body:not([data-conn="on"]) #presets{visibility:h
   <p class="lab">Modo que o mod diz ter</p><div class="chips" id="simMode"></div>
   <p class="lab">Resistência · unidade TC</p><div class="chips" id="simOhm"></div>
   <p class="lab">Próximo envio</p><div class="chips"><button type="button" id="simFail" aria-pressed="false">O mod devolve outro valor</button></div>
+  <p class="lab">Depuração do arrasto (pointerdown/move/up/cancel e toque)</p>
+  <div class="chips"><button type="button" id="dbgCopy">Copiar registo</button><button type="button" id="dbgClear">Limpar</button></div>
+  <pre id="dbg" style="margin:8px 0 0;max-height:34dvh;overflow:auto;background:#0e1116;border:1px solid #39424e;border-radius:8px;padding:8px;font:12px/1.35 ui-monospace,Consolas,monospace;white-space:pre-wrap;color:#d0d7de"></pre>
+  <p class="note" id="lookVer"></p>
 </div>
 
 <script>
@@ -265,31 +272,75 @@ body:not([data-m="2"]) #presets,body:not([data-conn="on"]) #presets{visibility:h
     const r = $("svg").getBoundingClientRect();
     const x = (e.clientX - r.left) / r.width * 200 - 100, y = (e.clientY - r.top) / r.height * 200 - 100;
     let rel = ((Math.atan2(y, x) * 180 / Math.PI) - START + 720) % 360;
-    if (rel > SWEEP) rel = rel < SWEEP + (360 - SWEEP) / 2 ? SWEEP : 0;   // zona vazia em baixo: vai ao extremo mais perto
+    if (rel > SWEEP) return null;                     // zona vazia em baixo do arco: não muda o valor
     return rel / SWEEP;
   }
-  function sizeKnob() {   // zona de toque sempre com 48 px de diâmetro, seja qual for o tamanho do arco
+  function sizeKnob() {   // zona de toque sempre com 64 px de diâmetro, seja qual for o tamanho do arco
     const w = $("svg").getBoundingClientRect().width || 300;
-    $("knobHit").setAttribute("r", (24 * 200 / w).toFixed(2));
-    $("knobRing").setAttribute("r", (24 * 200 / w).toFixed(2));
+    $("knobHit").setAttribute("r", (32 * 200 / w).toFixed(2));
+    $("knobRing").setAttribute("r", (32 * 200 / w).toFixed(2));
   }
 
-  // arrastar: só a partir da bolinha; mostra o valor e só envia ao largar
-  let lastT = 0;
+  // ---------- registo de depuração (Avançado) ----------
+  const DBG = []; let moveCount = 0, lastMoveLog = 0;
+  function dbg(type, e, extra = "") {
+    const t = new Date(), ts = t.toTimeString().slice(0, 8) + "." + String(t.getMilliseconds()).padStart(3, "0");
+    const p = e && "clientX" in e ? ` ${e.pointerType || "touch"} id=${e.pointerId ?? "-"} (${Math.round(e.clientX)},${Math.round(e.clientY)})` : "";
+    DBG.push(`${ts} ${type}${p}${extra ? " " + extra : ""}`); if (DBG.length > 120) DBG.shift();
+    const el = $("dbg"); if (el && !$("sheet").classList.contains("hidden")) { el.textContent = DBG.join("\n"); el.scrollTop = el.scrollHeight; }
+  }
+
+  // ---------- arrastar: só a partir da bolinha; mostra o valor e só envia ao largar ----------
+  // O gesto é seguido na window até o dedo levantar (mesmo fora do arco).
+  // pointerup → envia. pointercancel → volta ao valor anterior e NÃO envia.
+  const DRAG_STEP = { 2: 5, 1: 0.1 };                 // ao arrastar: 5 W ou 0.1 V (o −/+ continua de 1 em 1)
+  let lastT = 0, dragId = null, before = null;
   const hit = $("knobHit");
+  const snap = v => { const sc = scale(), st = DRAG_STEP[S.mode] || sc.step; return +Math.min(sc.max, Math.max(sc.min, Math.round(v / st) * st)).toFixed(2); };
   hit.addEventListener("pointerdown", e => {
-    if (!canEdit()) return;
-    e.preventDefault(); hit.setPointerCapture(e.pointerId);
+    dbg("pointerdown", e, canEdit() ? "" : "(ignorado: não editável)");
+    if (!canEdit() || dragId !== null) return;
+    e.preventDefault();
+    dragId = e.pointerId; before = S.target; moveCount = 0;
+    try { hit.setPointerCapture(e.pointerId); } catch (err) { dbg("setPointerCapture falhou", null, err.message); }
     clearTimeout(sendTimer); S.dragging = true; lastT = fracOf(current()); document.body.classList.add("dragging"); render();
+    window.addEventListener("pointermove", onMove, { passive: false });
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onCancel);
   });
-  hit.addEventListener("pointermove", e => {
-    if (!S.dragging) return;
+  function onMove(e) {
+    if (e.pointerId !== dragId) return;
+    e.preventDefault();
     const t = tFromPointer(e);
-    if (Math.abs(t - lastT) > 0.5) return;           // não salta de um extremo para o outro
-    lastT = t; const sc = scale(); S.target = clamp(sc.min + t * (sc.max - sc.min), sc); render();
-  });
-  const endDrag = () => { if (!S.dragging) return; S.dragging = false; document.body.classList.remove("dragging"); scheduleSend(0); render(); };
-  hit.addEventListener("pointerup", endDrag); hit.addEventListener("pointercancel", endDrag);
+    moveCount++;
+    if (t === null) { const now = performance.now(); if (now - lastMoveLog > 120) { lastMoveLog = now; dbg("pointermove", e, "zona vazia: mantém o valor"); } return; }
+    if (Math.abs(t - lastT) > 0.5) { dbg("pointermove", e, "salto ignorado"); return; }   // não salta de um extremo para o outro
+    lastT = t; const sc = scale(); const v = snap(sc.min + t * (sc.max - sc.min));
+    if (v !== S.target) { S.target = v; render(); }
+    const now = performance.now(); if (now - lastMoveLog > 120) { lastMoveLog = now; dbg("pointermove", e, `→ ${fmt(v, sc)} ${sc.unit} (${moveCount} moves)`); }
+  }
+  function stopDrag() {
+    window.removeEventListener("pointermove", onMove); window.removeEventListener("pointerup", onUp); window.removeEventListener("pointercancel", onCancel);
+    try { if (dragId !== null && hit.hasPointerCapture(dragId)) hit.releasePointerCapture(dragId); } catch (err) {}
+    dragId = null; S.dragging = false; document.body.classList.remove("dragging");
+  }
+  function onUp(e) {
+    if (e.pointerId !== dragId) return;
+    const sc = scale(); dbg("pointerup", e, `envia ${S.target === null ? "nada" : fmt(S.target, sc) + " " + sc.unit} · ${moveCount} moves`);
+    stopDrag(); scheduleSend(0); render();
+  }
+  function onCancel(e) {
+    if (e.pointerId !== dragId) return;
+    dbg("pointercancel", e, `volta ao valor anterior, NÃO envia · ${moveCount} moves`);
+    stopDrag(); S.target = before; render();
+    message("bad", "arrasto cancelado pelo browser: nada enviado");
+  }
+  hit.addEventListener("lostpointercapture", e => dbg("lostpointercapture", e));
+  // Enquanto se arrasta, o browser não pode tratar o gesto como scroll.
+  $("dial").addEventListener("touchstart", e => { if (e.target === hit) { e.preventDefault(); dbg("touchstart", e.touches[0], "preventDefault"); } }, { passive: false });
+  $("dial").addEventListener("touchmove", e => { if (S.dragging) e.preventDefault(); }, { passive: false });
+  window.addEventListener("touchend", e => { if (S.dragging || DBG.length) dbg("touchend", e.changedTouches[0]); });
+  window.addEventListener("touchcancel", e => dbg("touchcancel", e.changedTouches[0], "(o browser cancelou o toque)"));
   hit.addEventListener("keydown", e => {               // teclado: setas mudam, envia ~300 ms depois
     if (!canEdit()) return;
     const d = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key]; if (!d) return;
@@ -303,7 +354,7 @@ body:not([data-m="2"]) #presets,body:not([data-conn="on"]) #presets{visibility:h
     const stop = () => { if (!active) return; active = false; clearTimeout(timer); btn.classList.remove("held"); scheduleSend(); };
     btn.addEventListener("pointerdown", e => {
       if (!canEdit()) return;
-      e.preventDefault(); btn.setPointerCapture(e.pointerId); active = true; n = 0; btn.classList.add("held");
+      e.preventDefault(); try { btn.setPointerCapture(e.pointerId); } catch (err) {} active = true; n = 0; btn.classList.add("held");
       clearTimeout(sendTimer); setTarget(current() + dir * scale().step);
       const rep = () => { setTarget(current() + dir * scale().step); n++; timer = setTimeout(rep, n > 12 ? 40 : 90); };
       timer = setTimeout(rep, 450);
@@ -422,9 +473,14 @@ body:not([data-m="2"]) #presets,body:not([data-conn="on"]) #presets{visibility:h
     if (b.id === "simFail") S.failNext = !S.failNext;
     render();
   });
+  const LOOK_VERSION = "look-a-3";
+  $("lookVer").textContent = "Versão da proposta: " + LOOK_VERSION;
+  $("dbgCopy").onclick = () => { const t = DBG.join("\n") || "(vazio)"; (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => message("ok", "registo copiado"), () => message("bad", "não foi possível copiar")); };
+  $("dbgClear").onclick = () => { DBG.length = 0; $("dbg").textContent = ""; };
+  $("advBtn").addEventListener("click", () => { $("dbg").textContent = DBG.join("\n"); });
   new ResizeObserver(sizeKnob).observe($("dial"));
   sizeKnob(); render();
-  window.LookA = { S, render, STATES, PRESETS };
+  window.LookA = { S, render, STATES, PRESETS, DBG, VERSION: "look-a-3" };
 })();
 </script>
 </body>
