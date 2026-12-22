@@ -314,7 +314,7 @@ Esta trama é agora um autoteste da página (`index.html`).
 | `02000000` → trama de estado `03 00 00 MM` de 20 bytes (layout §1.5) | 🟢 confirmado, com captura |
 | Duas baterias (bytes 14 e 15, níveis 0–6) | 🟢 confirmado, com captura |
 | `36000027` → `37 00 00 02 0a 00…` com o mod em TC SS | 🔴 **o byte 3 NÃO é o modo ativo**: é `02` com o mod em TC SS. ⚠️ Hipótese: o byte 4 é o modo. Desde a dev-modos-6, a página não usa o `37` (§1.17) |
-| `04 …` → `05 00 00 … 61 29` | 🟢 o mod indica que recebeu o comando `04` (§1.17) |
+| `04 …` → `05 00 00 00×15 61 29` | 🟢 o mod indica que recebeu o comando `04`; igual nas 6 vezes (§1.17) |
 | `04` muda o modo: WATTS, Volt, TC SS, TC Ni e TC Ti, com os bytes 4–8 iguais depois do envio | 🟢 confirmado no mod real (§1.17) |
 | `0200001X` → `03 …` do modo X com o valor atual | 🟢 funcionou; byte 3 ❓ |
 | `04 00 00 0M PP 00×13 CRC`, 5–188 W, num só envio | 🟢 confirmado (modo em uso) |
@@ -493,7 +493,7 @@ A proposta mantém o valor principal, o byte 6 e os bytes 7–8 tal como o mod o
 
 **Teste do utilizador com a dev-modos-5:**
 - 🟢 **WATTS (`02`), Volt (`01`), TC SS (`0a`), TC Ni (`08`) e TC Ti (`09`)** mudam pela página. Em todos, os bytes 4–8 lidos depois do envio são iguais aos enviados.
-- 🟢 **`05 00 00 … 61 29`** chega depois de um `04`: o mod recebeu o comando. A página mostra "recebido (05)", mas a confirmação continua a ser a leitura do estado (`02000000` / `0200001M`). Faltam os bytes do meio desta trama: não estavam no texto recebido.
+- 🟢 **`05 00 00 … 61 29`** chega depois de um `04`: o mod recebeu o comando. A página mostra "recebido (05)", mas a confirmação continua a ser a leitura do estado (`02000000` / `0200001M`). Trama completa na tabela abaixo.
 - 🔴 **ERRO da página (dev-modos-5 e anteriores).** Com o mod em TC SS, `36000027` devolveu `37 00 00 02 0a 00…`. A página leu o byte 3 (`02`) como modo ativo e assumiu WATTS.
   - ⚠️ **Hipótese:** o byte 4 do `37` é o modo (`0a` = TC SS neste caso). A página só o regista no log.
   - Isto contradiz a app original, que lê o byte 3 (tabela da §1.5). Fica a valer o mod real.
@@ -503,6 +503,23 @@ A proposta mantém o valor principal, o byte 6 e os bytes 7–8 tal como o mod o
 - **Ao ligar:** os controlos de valor e os botões de modo ficam inativos até chegar a resposta `03` ao `02000000`.
 - **Leituras ao ligar:** `02000000`, `36000027` (só registado), `02000012`, `02000011`, `02000018`, `02000019`, `0200001a` e outra vez `02000000`. Se o modo ativo mudar, bloqueia.
 - **Bypass:** continua só em leitura. Não há controlos para os bytes 7–8 (TCR = hipótese, §1.16).
+
+**Tramas completas do log real** (20 bytes cada; CRC-16/MODBUS LE verificado pelo utilizador e pela página). Estão nos autotestes ("REAL: …"):
+
+| Trama | Hex |
+|---|---|
+| `37` (resposta a `36000027`) com o mod em TC SS | `37 00 00 02 0a 00 00 00 00 00 00 00 00 00 00 00 00 00 47 95` |
+| `05` depois de um `04` (igual nas 6 vezes) | `05 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 61 29` |
+| `03` a `02000000` em TC SS | `03 00 00 0a c2 81 32 4c 04 e7 03 c2 32 01 03 06 00 00 32 9c` |
+| `03` a `02000000` em TC Ni | `03 00 00 08 c2 81 32 64 19 e7 03 c2 32 01 03 06 00 00 a1 52` |
+| `03` a `02000000` em TC Ti | `03 00 00 09 c2 81 32 a0 0f e7 03 c2 32 01 03 06 00 00 68 eb` |
+
+- **`05`:** tem os bytes 3–17 todos a zero. Não traz o modo nem o valor, por isso não serve para confirmar o que foi gravado.
+- **`37`:** fora o byte 3 (`02`) e o byte 4 (`0a`), os bytes 5–17 são zero. Com uma só captura não dá para confirmar se o byte 4 é sempre o modo.
+- **Respostas `03` em TC:**
+  - o byte 3 é o código do modo (`0a`/`08`/`09`), igual ao das notificações `07` do registo (§1.12);
+  - os bytes 4–8 são iguais aos das tramas `04` enviadas (§1.16): temperatura 450 °F, limite 50 W e bytes 7–8 = 1100 / 6500 / 4000;
+  - os bytes 9–17 também são iguais aos do registo: 9,99 Ω (sem atomizador), 78 530 puffs e baterias 3/6 e 6/6.
 
 ---
 

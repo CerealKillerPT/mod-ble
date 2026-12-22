@@ -618,12 +618,17 @@ function runSelfTests() {
   t("Estado voltagem: 3,70 V", () => eq(C.parseFrame(C.withCrc(C.fromHex("03000011 7201 000000 1900 000000 04 aa"))).valueText, "3.70 V"));
   t("Estado temperatura °F: 480", () => eq(C.parseFrame(C.withCrc(C.fromHex("03000018 e081 000000 0f00 000000 06 aa"))).valueText, "480 °F"));
   t("Estado temperatura °C: 230", () => eq(C.parseFrame(C.withCrc(C.fromHex("0300001a e600 000000 0f00 000000 06 aa"))).valueText, "230 °C"));
-  // Log do mod real (2026-12-22): com o mod em TC SS, 36000027 devolveu 37 00 00 02 0a 00… (resto da trama não registado aqui)
-  t("REAL: 37 00 00 02 0a… com o mod em TC SS não diz WATTS: não é tratado como modo ativo", () => { const p = C.parseFrame(C.fromHex("37 00 00 02 0a 00")); return json([p.kind, p.b3, p.b4, p.b4Mode, p.mode], ["info37", 2, 10, 10, undefined]); });
-  t("37 curto (37 00 00 03) também não dá modo", () => { const p = C.parseFrame(C.fromHex("37000003")); return json([p.kind, p.mode, p.b4], ["info37", undefined, null]); });
-  // 05 00 00 … 61 29 visto no mod real depois de um 04 (bytes do meio não registados aqui); teste com uma trama sintética
-  t("05 00 00 … = comando recebido (sintética, CRC válido)", () => { const p = C.parseFrame(C.withCrc(Uint8Array.of(5, 0, 0, 0))); return json([p.kind, p.crcOk], ["cmdAck", true]); });
-  t("05 nunca é um comando permitido para enviar", () => !C.checkAllowed(C.withCrc(Uint8Array.of(5, 0, 0, 0))).ok || "permitido");
+  // Log do mod real (2026-12-22, PROTOCOLO.md §1.17): tramas completas, CRC verificado.
+  const REAL37 = "37 00 00 02 0a 00 00 00 00 00 00 00 00 00 00 00 00 00 47 95";
+  const REAL05 = "05 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 61 29";
+  const REAL03TC = { 10: "03 00 00 0a c2 81 32 4c 04 e7 03 c2 32 01 03 06 00 00 32 9c", 8: "03 00 00 08 c2 81 32 64 19 e7 03 c2 32 01 03 06 00 00 a1 52", 9: "03 00 00 09 c2 81 32 a0 0f e7 03 c2 32 01 03 06 00 00 68 eb" };
+  t("REAL: 37 com o mod em TC SS (… 47 95): CRC confere, byte 3 = 02, byte 4 = 0a; não é modo ativo", () => { const f = C.fromHex(REAL37); const p = C.parseFrame(f); return json([f.length, C.crcMatches(f), p.kind, p.b3, p.b4, p.b4Mode, p.mode], [20, true, "info37", 2, 10, 10, undefined]); });
+  t("REAL: 05 depois de um 04 (… 61 29) = comando recebido, CRC confere", () => { const f = C.fromHex(REAL05); const p = C.parseFrame(f); return json([f.length, p.kind, p.crcOk], [20, "cmdAck", true]); });
+  t("REAL: 05 nunca é um comando permitido para enviar", () => !C.checkAllowed(C.fromHex(REAL05)).ok || "permitido");
+  t("REAL: 03 a 02000000 em TC SS/Ni/Ti: modo, 450 °F, limite 50 W, bytes 7–8 1100/6500/4000, CRC confere", () => json([10, 8, 9].map(m => { const p = C.parseFrame(C.fromHex(REAL03TC[m])); return [p.kind, p.isReply, p.isParamReply, p.mode, p.valueText, p.tcWatts, p.tcr, p.crcOk]; }),
+    [["status", true, false, 10, "450 °F", 50, 1100, true], ["status", true, false, 8, "450 °F", 50, 6500, true], ["status", true, false, 9, "450 °F", 50, 4000, true]]));
+  t("REAL: bytes 4–8 das respostas 03 em TC = bytes 4–8 das tramas 04 enviadas", () => [10, 8, 9].every(m => C.toHex(C.fromHex(REAL03TC[m]).slice(4, 9)) === C.toHex(C.fromHex(TCF[m]).slice(4, 9))) || "diferente");
+  t("REAL: trama 04 TC montada a partir da resposta 03 real = a enviada", () => [10, 8, 9].every(m => C.toHex(C.buildTcFrame(m, C.parseFrame(C.fromHex(REAL03TC[m])))) === TCF[m]) || "diferente");
   t("Código de verificação fd 00 00 01 02 03 04", () => eq(C.parseFrame(C.fromHex("fd00000102030400")).digits.join(""), "1234"));
   t("Cancelamento f8 00 00 ff", () => eq(C.parseFrame(C.fromHex("f80000ff")).kind, "verifyCancel"));
   t("Estado curto não inventa valores", () => { const p = C.parseFrame(C.fromHex("03000012")); return eq(p.complete === false && p.watts === undefined, true); });
