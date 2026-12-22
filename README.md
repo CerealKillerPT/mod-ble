@@ -1,4 +1,4 @@
-# Mod BLE — v1.1
+# Mod BLE — v1.1.1
 
 Página Web Bluetooth para ler o estado e mudar a potência, a voltagem e o modo de um Vandy Vape Jackaroo Dual. Foi escrita de raiz a partir do [PROTOCOLO.md](PROTOCOLO.md), sem usar código do `vandy-control` nem da app oficial. É um só `index.html`, sem dependências, e pode ser instalada como app (PWA) que abre sem internet.
 
@@ -13,7 +13,7 @@ Página Web Bluetooth para ler o estado e mudar a potência, a voltagem e o modo
 | `dev/` | Versão de desenvolvimento, em `/dev/` |
 | `versoes/` | Versões de desenvolvimento anteriores à v1.0, só para referência |
 
-A v1.0 continua disponível na tag `v1.0`.
+A v1.0 e a v1.1 continuam disponíveis nas tags `v1.0` e `v1.1`.
 
 ## Como publicar
 
@@ -29,7 +29,8 @@ O Web Bluetooth só funciona em **https://** (ou em `localhost`). Abrir o fichei
 
 - **Com internet**, a página vem sempre da rede.
 - **Sem internet**, abre a última cópia guardada.
-- **Vindo da v1.0** (que servia primeiro a cache), pode ser preciso abrir a app duas vezes até aparecer "Versão 1.1".
+- **Vindo da v1.0** (que servia primeiro a cache), pode ser preciso abrir a app duas vezes até aparecer a versão nova.
+- **O `/dev/` e as outras páginas do site** não passam pelo service worker da raiz: só a página da raiz e os seus ficheiros ficam guardados.
 - **Predefinições e preferências** ficam guardadas no telemóvel (`localStorage`) e passam de uma versão para a outra.
 
 Para testar no PC sem publicar, serve a pasta em localhost, por exemplo com `npx serve .`, e abre-a no Chrome.
@@ -105,6 +106,7 @@ Todas as tramas `04` precisam de CRC-16/MODBUS válido e dos bytes restantes a z
 
 - **v1.0:** potência em WATTS. Confirmada a funcionar no mod real (Jackaroo Dual) em 2026-12-22.
 - **v1.1:** mudança de modo entre WATTS, Volt e TC SS, Ni e Ti, e Volt com −/+ e barra. Testada no mod real como dev-modos-6 em 2026-12-22.
+- **v1.1.1:** correção do service worker. Na v1.1, abrir o `/dev/` ou outra página do site podia deixar essa página guardada no lugar da app para usar sem internet.
 - O que está confirmado no mod e o que ainda falta verificar estão em [PROTOCOLO.md §1.10](PROTOCOLO.md).
 
 Projeto pessoal, sem ligação à Vandy Vape. Usa por tua conta e risco.
