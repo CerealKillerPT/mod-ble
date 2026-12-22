@@ -233,7 +233,7 @@
 
     <section>
       <h2>Mudança de modo — tramas</h2>
-      <p class="muted" style="margin:0 0 6px">Feitas com o último estado que o mod enviou desse modo nesta ligação. TC copia os bytes 4–8 (temperatura, limite de watts, TCR) e só envia com o “Modo de testes”. Bypass nunca é enviado.</p>
+      <p class="muted" style="margin:0 0 6px">Feitas com o último estado que o mod enviou desse modo nesta ligação. TC copia os bytes 4–8 sem os alterar (temperatura, limite de watts e bytes 7–8, que se supõe serem o TCR) e só envia com o “Modo de testes”. Bypass nunca é enviado.</p>
       <div id="modeFrames" class="mono hexbox" style="white-space:pre-wrap">—</div>
       <h2 style="margin-top:14px">Leituras ao ligar</h2>
       <div id="initInfo" class="mono hexbox" style="white-space:pre-wrap">—</div>
@@ -350,8 +350,10 @@ const Core = (() => {
   // Trama para mudar para o modo M usando o último estado que o mod enviou DESSE modo.
   // Só WATTS (02) e Volt (01). Tudo o resto recusa.
   // ---------- TC (08 Ni, 09 Ti, 0a SS) ----------
-  // Bytes 4–5: temperatura (12 bits; nibble alto do byte 5: 8 = °F, 0 = °C). Byte 6: limite de watts.
-  // Bytes 7–8: TCR × 1 000 000 (u16 LE) — confirmado no ecrã do mod.
+  // Bytes 4–5: temperatura (12 bits; nibble alto do byte 5: 8 = °F, 0 = °C).
+  // Byte 6: limite de watts — confirmado no ecrã do mod (TC SS, menu de 4 cliques).
+  // Bytes 7–8: u16 LE; HIPÓTESE: TCR × 1 000 000 (não aparece no menu do mod; a app original não os lê).
+  // A página só os copia sem alterar e compara-os depois do envio; não há nenhum controlo para eles.
   const TC_MODES = [0x08, 0x09, 0x0a];
   const TC_F_MIN = 200, TC_F_MAX = 600, TC_C_MIN = 100, TC_C_MAX = 315;
   function tcFields(b) { // b: bytes 4..8
@@ -364,7 +366,7 @@ const Core = (() => {
     const [lo, hi] = t.unit === "°F" ? [TC_F_MIN, TC_F_MAX] : [TC_C_MIN, TC_C_MAX];
     if (t.temp < lo || t.temp > hi) return `TC: ${t.temp} ${t.unit} fora de ${lo}–${hi} ${t.unit}`;
     if (!isValidWatts(t.watts)) return `TC: limite ${t.watts} W fora de ${WATTS_MIN}–${WATTS_MAX} W`;
-    if (t.tcr === 0) return "TC: TCR = 0";
+    if (t.tcr === 0) return "TC: bytes 7–8 = 0 (TCR?)";
     return null;
   }
   // 04 00 00 0M | bytes 4–8 copiados do último estado desse modo | 9 bytes a 00 | CRC LE (20 bytes)
@@ -542,16 +544,16 @@ function runSelfTests() {
   const TCF = { 8: "04 00 00 08 c2 81 32 64 19 00 00 00 00 00 00 00 00 00 85 9d", 9: "04 00 00 09 c2 81 32 a0 0f 00 00 00 00 00 00 00 00 00 4c 24", 10: "04 00 00 0a c2 81 32 4c 04 00 00 00 00 00 00 00 00 00 16 53" };
   t("TC: tramas Ni/Ti/SS a partir do estado real = …85 9d / …4c 24 / …16 53", () => [8, 9, 10].every(m => C.toHex(C.buildModeFrame(m, C.parseFrame(C.fromHex(TCR[m])))) === TCF[m]) || "diferente");
   t("TC: as três tramas reais são permitidas", () => [8, 9, 10].every(m => C.checkAllowed(C.fromHex(TCF[m])).ok) || "bloqueada");
-  t("TC: TCR lido = 6500 / 4000 / 1100, limite 50 W", () => json([8, 9, 10].map(m => { const p = C.parseFrame(C.fromHex(TCR[m])); return [p.tcr, p.tcWatts]; }), [[6500, 50], [4000, 50], [1100, 50]]));
+  t("TC: bytes 7–8 lidos = 6500 / 4000 / 1100, limite 50 W", () => json([8, 9, 10].map(m => { const p = C.parseFrame(C.fromHex(TCR[m])); return [p.tcr, p.tcWatts]; }), [[6500, 50], [4000, 50], [1100, 50]]));
   const tcF = (b4to8, tail = []) => { const a = new Uint8Array(18); a[0] = 4; a[3] = 0x0a; a.set(b4to8, 4); a.set(tail, 9); return C.withCrc(a); };
-  t("TC: TCR = 0 bloqueado", () => !C.checkAllowed(tcF([0xc2, 0x81, 50, 0, 0])).ok || "permitido");
+  t("TC: bytes 7–8 = 0 bloqueado", () => !C.checkAllowed(tcF([0xc2, 0x81, 50, 0, 0])).ok || "permitido");
   t("TC: 199 °F e 601 °F bloqueados; 200 e 600 °F passam", () => !C.checkAllowed(tcF([199, 0x80, 50, 0x4c, 4])).ok && !C.checkAllowed(tcF([0x59, 0x82, 50, 0x4c, 4])).ok && C.checkAllowed(tcF([200, 0x80, 50, 0x4c, 4])).ok && C.checkAllowed(tcF([0x58, 0x82, 50, 0x4c, 4])).ok || "falhou");
   t("TC: 99 °C e 316 °C bloqueados; 100 e 315 °C passam", () => !C.checkAllowed(tcF([99, 0x00, 50, 0x4c, 4])).ok && !C.checkAllowed(tcF([0x3c, 0x01, 50, 0x4c, 4])).ok && C.checkAllowed(tcF([100, 0x00, 50, 0x4c, 4])).ok && C.checkAllowed(tcF([0x3b, 0x01, 50, 0x4c, 4])).ok || "falhou");
   t("TC: limite 4 W e 189 W bloqueados", () => !C.checkAllowed(tcF([0xc2, 0x81, 4, 0x4c, 4])).ok && !C.checkAllowed(tcF([0xc2, 0x81, 189, 0x4c, 4])).ok || "permitido");
   t("TC: unidade desconhecida (nibble 4) bloqueada", () => !C.checkAllowed(tcF([0xc2, 0x41, 50, 0x4c, 4])).ok || "permitido");
   t("TC: byte 9–17 diferente de zero bloqueado", () => !C.checkAllowed(tcF([0xc2, 0x81, 50, 0x4c, 4], [0xe7, 3])).ok || "permitido");
   t("TC: CRC errado bloqueado", () => !C.checkAllowed(C.fromHex(TCF[10].slice(0, -2) + "54")).ok || "permitido");
-  t("TC: estado com TCR 0 não monta trama", () => throws(() => C.buildTcFrame(10, C.parseFrame(C.withCrc(Uint8Array.of(7,0,0,10,0xc2,0x81,50,0,0,0xe7,3,0,0,0,3,6))))));
+  t("TC: estado com bytes 7–8 a 0 não monta trama", () => throws(() => C.buildTcFrame(10, C.parseFrame(C.withCrc(Uint8Array.of(7,0,0,10,0xc2,0x81,50,0,0,0xe7,3,0,0,0,3,6))))));
   t("isValidWatts: 5 e 188 sim; 4, 189, 50.5, '50', NaN não", () => json([5, 188, 4, 189, 50.5, "50", NaN].map(C.isValidWatts), [true, true, false, false, false, false, false]));
 
   // Predefinições
@@ -1072,14 +1074,14 @@ if (typeof module !== "undefined") module.exports = { Core, runSelfTests };
 
   // ---------- Mudança de modo: WATTS (02), Volt (01) e TC (0a, 08, 09) ----------
   // A trama vem SEMPRE do último estado que o mod enviou desse modo nesta ligação (state.statusByMode,
-  // limpo ao ligar). TC (08/09/0a): copia os bytes 4–8 (temperatura, limite de watts, TCR) e só funciona
+  // limpo ao ligar). TC (08/09/0a): copia os bytes 4–8 sem os alterar (temperatura, limite de watts, bytes 7–8) e só funciona
   // com o "Modo de testes" ligado. Bypass (0b) só aparece em leitura. Tudo passa por checkAllowed.
   // WATTS/Volt: com o "Modo de testes" ligado pede confirmação; desligado, muda logo. Depois lê sempre 02000000.
   const SWITCHABLE = [0x02, 0x01, 0x0a, 0x08, 0x09];
   const isTc = m => C.TC_MODES.includes(m);
   function modeMsg(kind, text) { const el = $("modeMsg"); el.className = `banner ${kind}`; el.textContent = text; }
-  // Texto dos bytes 4–8 de TC: temperatura, limite de watts e TCR.
-  function tcText(b) { const t = C.tcFields(b); return `${t.temp} ${t.unit || "?"} · ${t.watts} W · TCR ${t.tcr}`; }
+  // Texto dos bytes 4–8 de TC: temperatura, limite de watts (confirmado) e bytes 7–8 (hipótese: TCR).
+  function tcText(b) { const t = C.tcFields(b); return `${t.temp} ${t.unit || "?"} · ${t.watts} W · bytes 7–8 = ${t.tcr} (TCR?)`; }
   function stateText(m, st) { return isTc(m) ? tcText(st.bytes.slice(4, 9)) : ADJ[m].fmt(ADJ[m].get(st)); }
   function modeFrameFor(m) {
     const st = state.statusByMode[m];
@@ -1113,12 +1115,12 @@ if (typeof module !== "undefined") module.exports = { Core, runSelfTests };
     $("modeFrames").textContent = frames.join("\n");
     const bp = state.statusByMode[0x0b];
     $("roModes").innerHTML = `<div><span>${C.MODES[0x0b].name}${state.activeMode === 0x0b ? " (ativo)" : ""}</span><span>${bp && bp.complete ? bp.valueText : "—"} · só leitura</span></div>`;
-    // Em TC: mostra o limite de watts e o TCR do modo ativo (só leitura).
+    // Em TC: mostra o limite de watts e os bytes 7–8 do modo ativo (só leitura; nenhum controlo para 7–8).
     const a = state.statusByMode[state.activeMode];
-    $("tcInfo").textContent = c && isTc(state.activeMode) && a && a.complete ? `Limite ${a.tcWatts} W · TCR ${a.tcr} (× 10⁻⁶) · só leitura` : "";
+    $("tcInfo").textContent = c && isTc(state.activeMode) && a && a.complete ? `Limite ${a.tcWatts} W · bytes 7–8 = ${a.tcr} (TCR? hipótese) · só leitura` : "";
   }
 
-  // Compara o que o mod devolveu com o que foi enviado. WATTS/Volt: o valor. TC: os bytes 4–8 (temperatura, limite, TCR).
+  // Compara o que o mod devolveu com o que foi enviado. WATTS/Volt: o valor. TC: os bytes 4–8 (temperatura, limite, bytes 7–8).
   function compareReply(m, frame, rep) {
     if (isTc(m)) {
       const sent = Array.from(frame.slice(4, 9)), got = rep.bytes.slice(4, 9);

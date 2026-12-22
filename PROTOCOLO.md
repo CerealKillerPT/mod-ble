@@ -323,7 +323,8 @@ Esta trama é agora um autoteste da página (`index.html`).
 | `0xAA` na bateria 2 (sem 2.ª bateria) | ⚠️ não observado |
 | Modos `03`–`07` | não existem neste mod |
 | Voltagem: mudar para Volt com `04 00 00 01` | 🟢 confirmado |
-| TC: bytes 7–8 = TCR × 1 000 000 (u16 LE) | 🟢 confirmado no ecrã do mod |
+| TC: byte 6 = limite de watts | 🟢 confirmado no ecrã do mod (TC SS, menu de 4 cliques: 50 → 51 → 50 W) |
+| TC: bytes 7–8 = TCR × 1 000 000 (u16 LE) | ⚠️ **hipótese**: o TCR não aparece no menu do mod e a app original nunca lê estes bytes |
 | Temperatura (TC) por `04` | 🧪 página dev-modos-4 (§1.16), ainda não testado |
 | Marcador `ff8888` no anúncio | ⚠️ não verificado |
 
@@ -381,7 +382,7 @@ Os bytes 9–15 são iguais nas 6 tramas: 9,99 Ω (sem atomizador), 78530 puffs,
 
 **Suposições ⚠️**
 - **BP(turbo):** os bytes 4–5 = 50 podem ser os watts do WATTS repetidos, ou outra coisa.
-- **Modos TC:** o byte 6 = 50 deve ser a potência máxima em TC, e os bytes 7–8 devem ser o TCR × 10⁻⁶ (SS 0,00110, Ni 0,00650, Ti 0,00400), por serem valores típicos de TCR. Nenhuma das duas está provada.
+- **Modos TC:** o byte 6 = 50 deve ser a potência máxima em TC, e os bytes 7–8 devem ser o TCR × 10⁻⁶ (SS 0,00110, Ni 0,00650, Ti 0,00400), por serem valores típicos de TCR. *Atualização (§1.16):* o byte 6 = limite de watts ficou 🟢 confirmado no ecrã do mod; os bytes 7–8 = TCR continuam ⚠️ hipótese.
 
 ---
 
@@ -460,19 +461,24 @@ A proposta mantém o valor principal, o byte 6 e os bytes 7–8 tal como o mod o
 
 ---
 
-### 1.16 TCR confirmado e mudança para TC (dev-modos-4) 🟢/🧪 (2026-12-22)
+### 1.16 Limite de watts em TC e mudança para TC (dev-modos-4) 🟢/🧪 (2026-12-22)
 
-- 🟢 **Confirmado no ecrã do mod pelo utilizador:** nos modos TC, os bytes 7–8 são o **TCR × 1 000 000** (u16 LE): Ni 6500, Ti 4000 e SS 1100. Isto corrige o ⚠️ da §1.13: a app original não lê estes bytes, mas o mod usa-os.
+- 🟢 **Byte 6 = limite de watts em TC: confirmado no ecrã do mod.** Em TC SS, 4 cliques no disparo abrem o menu do limite de watts (visto 50 W → 51 W → 50 W).
+- ⚠️ **Bytes 7–8 = TCR × 1 000 000 (u16 LE): continua HIPÓTESE.**
+  - O TCR não aparece nesse menu do mod.
+  - A app original nunca lê estes bytes (§1.13).
+  - A hipótese só se apoia nos valores lidos (Ni 6500, Ti 4000, SS 1100), que coincidem com valores típicos de TCR destes metais.
+  - *Correção:* numa versão anterior desta secção, os bytes 7–8 apareciam como confirmados. Não estão.
 - **Trama TC usada pela página** (`08` Ni, `09` Ti, `0a` SS):
-  - `04 00 00 0M`, seguido dos **bytes 4–8 copiados** do último estado que o mod enviou desse modo nesta ligação (temperatura, nibble °F/°C, limite de watts e TCR);
+  - `04 00 00 0M`, seguido dos **bytes 4–8 copiados** do último estado que o mod enviou desse modo nesta ligação (temperatura, nibble °F/°C, limite de watts e os bytes 7–8, que são copiados sem alterações);
   - bytes 9–17 a `00`;
   - CRC-16/MODBUS LE no fim.
 - **A lista de permitidos só a deixa passar se:**
-  - o TCR não for 0;
+  - os bytes 7–8 não forem 0 (o "TCR" da hipótese);
   - a temperatura estiver entre 200 e 600 °F ou entre 100 e 315 °C (nibble `8` = °F, `0` = °C; outro nibble → bloqueia);
   - o limite estiver entre 5 e 188 W;
   - os bytes 9–17 forem zero e o CRC for válido.
-- **Só com o "Modo de testes" ligado.** Só muda de modo: não há botões para alterar a temperatura, os watts ou o TCR.
+- **Só com o "Modo de testes" ligado.** Só muda de modo: não há botões para alterar a temperatura nem os watts, e **não há nenhum controlo para os bytes 7–8**.
 - **Depois do envio:**
   - `02000000` (ou `0200001M`, se o modo não mudou) e comparação dos bytes 4–8 recebidos com os enviados;
   - se algum mudar, bloqueia e mostra os dois valores.
