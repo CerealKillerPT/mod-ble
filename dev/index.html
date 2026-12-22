@@ -89,7 +89,7 @@
 <body>
 <main>
   <header>
-    <h1>Mod BLE <span class="pill testpill">dev</span> <span class="pill testpill" id="appVer" title="Versão desta página">dev-modos-5</span></h1>
+    <h1>Mod BLE <span class="pill testpill">dev</span> <span class="pill testpill" id="appVer" title="Versão desta página">dev-modos-6</span></h1>
     <div class="row">
       <span id="connState" class="pill pill-off">desligado</span>
       <button id="btnConnect" class="primary">Ligar</button>
@@ -228,7 +228,7 @@
       </div>
       <details style="margin-top:12px">
         <summary class="muted">Ler parâmetros de outro modo</summary>
-        <p class="muted">A app original só pedia os parâmetros do modo <b>ativo</b>. A página trata estas respostas como leituras (não mudam o modo ativo no ecrã). Ao ligar, verifica com 02000000 antes e depois que ler WATTS e Volt não muda o modo do mod.</p>
+        <p class="muted">A app original só pedia os parâmetros do modo <b>ativo</b>. A página trata estas respostas como leituras (não mudam o modo ativo no ecrã). Ao ligar, lê WATTS, Volt e TC e verifica com 02000000, antes e depois, que o modo do mod não mudou. O modo ativo vem só de 02000000 (03) e das notificações 07; o 37 não é usado.</p>
         <div class="row" id="advReads"></div>
       </details>
     </section>
@@ -258,7 +258,7 @@
 
     <section>
       <h2>App</h2>
-      <p class="muted" style="margin:0 0 4px">Versão dev-modos-5 — Modos WATTS, Volt e TC SS/Ni/Ti (TC só com o Modo de testes) (depois da 1.0)</p>
+      <p class="muted" style="margin:0 0 4px">Versão dev-modos-6 — Modos WATTS, Volt e TC SS/Ni/Ti (TC só com o Modo de testes) (depois da 1.0)</p>
       <p class="muted" id="pwaInfo" style="margin:0 0 8px">—</p>
       <button id="btnInstall" class="hidden">Instalar no telemóvel</button>
     </section>
@@ -448,7 +448,11 @@ const Core = (() => {
       return { kind: "verifyCode", digits, valid: digits.every(d => d <= 9) };
     }
     if (b0 === 0xf8 && hdr0 && f.length >= 4 && f[3] === 0xff) return { kind: "verifyCancel" };
-    if (b0 === 0x37 && hdr0 && f.length >= 4) return { kind: "activeMode", mode: f[3], modeKnown: !!MODES[f[3]] };
+    // 37 (resposta a 36000027): o byte 3 NÃO é o modo ativo (visto 37 00 00 02 0a … com o mod em TC SS).
+    // HIPÓTESE: o byte 4 é o modo. A página não usa o 37 para saber o modo; só o mostra no log.
+    if (b0 === 0x37 && hdr0 && f.length >= 4) return { kind: "info37", b3: f[3], b4: f.length > 4 ? f[4] : null, b4Mode: f.length > 4 && MODES[f[4]] ? f[4] : null };
+    // 05 00 00 …: o mod recebeu o comando 04 (visto no mod real). Só informação: a confirmação é a leitura do estado.
+    if (b0 === 0x05 && hdr0) return { kind: "cmdAck", crcOk: f.length >= 5 ? crcMatches(f) : null };
     if (b0 === 0x39 && hdr0) return { kind: "pingReply" };
     if (b0 === 0x33 && hdr0 && f.length >= 4 && f[3] === 0xff) return { kind: "findStopped" };
 
@@ -616,7 +620,12 @@ function runSelfTests() {
   t("Estado voltagem: 3,70 V", () => eq(C.parseFrame(C.withCrc(C.fromHex("03000011 7201 000000 1900 000000 04 aa"))).valueText, "3.70 V"));
   t("Estado temperatura °F: 480", () => eq(C.parseFrame(C.withCrc(C.fromHex("03000018 e081 000000 0f00 000000 06 aa"))).valueText, "480 °F"));
   t("Estado temperatura °C: 230", () => eq(C.parseFrame(C.withCrc(C.fromHex("0300001a e600 000000 0f00 000000 06 aa"))).valueText, "230 °C"));
-  t("Modo ativo 37 00 00 03", () => { const p = C.parseFrame(C.fromHex("37000003")); return eq(p.kind + p.mode, "activeMode3"); });
+  // Log do mod real (2026-12-22): com o mod em TC SS, 36000027 devolveu 37 00 00 02 0a 00… (resto da trama não registado aqui)
+  t("REAL: 37 00 00 02 0a… com o mod em TC SS não diz WATTS: não é tratado como modo ativo", () => { const p = C.parseFrame(C.fromHex("37 00 00 02 0a 00")); return json([p.kind, p.b3, p.b4, p.b4Mode, p.mode], ["info37", 2, 10, 10, undefined]); });
+  t("37 curto (37 00 00 03) também não dá modo", () => { const p = C.parseFrame(C.fromHex("37000003")); return json([p.kind, p.mode, p.b4], ["info37", undefined, null]); });
+  // 05 00 00 … 61 29 visto no mod real depois de um 04 (bytes do meio não registados aqui); teste com uma trama sintética
+  t("05 00 00 … = comando recebido (sintética, CRC válido)", () => { const p = C.parseFrame(C.withCrc(Uint8Array.of(5, 0, 0, 0))); return json([p.kind, p.crcOk], ["cmdAck", true]); });
+  t("05 nunca é um comando permitido para enviar", () => !C.checkAllowed(C.withCrc(Uint8Array.of(5, 0, 0, 0))).ok || "permitido");
   t("Código de verificação fd 00 00 01 02 03 04", () => eq(C.parseFrame(C.fromHex("fd00000102030400")).digits.join(""), "1234"));
   t("Cancelamento f8 00 00 ff", () => eq(C.parseFrame(C.fromHex("f80000ff")).kind, "verifyCancel"));
   t("Estado curto não inventa valores", () => { const p = C.parseFrame(C.fromHex("03000012")); return eq(p.complete === false && p.watts === undefined, true); });
@@ -644,7 +653,9 @@ if (typeof module !== "undefined") module.exports = { Core, runSelfTests };
     findPlaying: false,
     modeBusy: false,
     reading: false,         // leituras ao ligar em curso
-    expect: null,           // pedido à espera de resposta: { active } ou { param, viaActive }, resolve, timer
+    activeConfirmed: false, // já houve resposta 03 a 02000000 nesta ligação (sem ela, os controlos de valor ficam inativos)
+    ackCount: 0,            // tramas 05 (o mod recebeu um 04)
+    expect: null,           // pedido à espera de resposta: { active } ou { param }, resolve, timer
     askChain: Promise.resolve(),
     sendChain: Promise.resolve(),
   };
@@ -760,7 +771,7 @@ if (typeof module !== "undefined") module.exports = { Core, runSelfTests };
     $("btnRefresh").disabled = !c || state.reading;
     $("btnReadActive").disabled = !c || !C.MODES[state.activeMode] || !!C.MODES[state.activeMode].readOnly;
     document.querySelectorAll("#advReads button").forEach(b => b.disabled = !c);
-    const canAdj = c && !state.locked && !state.reading && !state.modeBusy && typeof currentAdj === "function" && !!currentAdj();
+    const canAdj = c && state.activeConfirmed && !state.locked && !state.reading && !state.modeBusy && typeof currentAdj === "function" && !!currentAdj();
     const canPower = canAdj && !!currentPowerStatus();   // campo W e predefinições: só em WATTS
     ["btnMinus", "btnPlus", "slWatts"].forEach(id => $(id).disabled = !canAdj);
     $("btnSetWatts").disabled = !canPower; $("inWatts").disabled = !canPower;
@@ -787,7 +798,8 @@ if (typeof module !== "undefined") module.exports = { Core, runSelfTests };
     const p = C.parseFrame(f);
     let summary = p.kind;
     if (p.kind === "status") summary = `estado modo 0x${p.mode.toString(16).padStart(2, "0")}${p.complete ? ` ${p.valueText}, ${p.ohms.toFixed(2)} Ω, puffs ${p.puffs}, bat ${batText(p.bat1)} / ${batText(p.bat2)}` : " (curta)"}`;
-    if (p.kind === "activeMode") summary = `modo ativo 0x${p.mode.toString(16).padStart(2, "0")}`;
+    if (p.kind === "info37") summary = `37 (byte 3 = 0x${p.b3.toString(16).padStart(2, "0")}; não é o modo ativo)`;
+    if (p.kind === "cmdAck") summary = "recebido (05): o mod recebeu o comando";
     if (p.kind === "verifyCode") summary = `pedido de verificação, código ${p.digits.join("")}`;
     if (p.kind === "findStopped") summary = "o som parou";
     log("RX", `${C.toHex(f)}  — ${summary}`);
@@ -796,24 +808,19 @@ if (typeof module !== "undefined") module.exports = { Core, runSelfTests };
       const { asParam, hit, e } = matchExpect(p);
       const prev = state.activeMode;
       state.statusByMode[p.mode] = p;
-      // O modo ativo só muda com 07 (mudança no mod) ou com uma resposta que não seja leitura de parâmetros.
-      if (p.cmd === 0x07 || (p.isReply && !asParam)) state.activeMode = p.mode;
+      // O modo ativo só muda com 07 (mudança no mod) ou com a resposta 03 a um 02000000 que a página pediu.
+      // Um 03 sem pedido à espera, ou uma leitura de parâmetros, nunca muda o modo ativo. O 37 também não.
+      if (p.cmd === 0x07) state.activeMode = p.mode;
+      else if (hit && !asParam) { state.activeMode = p.mode; if (!state.activeConfirmed) { state.activeConfirmed = true; log("INFO", `modo ativo confirmado por 02000000: ${modeName(p.mode)}`); } }
       if (prev !== null && prev !== state.activeMode) { log("INFO", `modo ativo: ${modeName(prev)} → ${modeName(state.activeMode)}`); if (!W.running) { cancelTaps(); W.wanted = null; } }
       if (p.mode === state.activeMode) renderStatus(p);
       if (hit) { clearTimeout(e.timer); state.expect = null; e.resolve(p); }
-    } else if (p.kind === "activeMode") {
-      if (p.modeKnown) {
-        state.activeMode = p.mode;
-        const e = state.expect;
-        if (e && e.active) {   // o mod respondeu ao 02000000 com 37: o valor chega na leitura seguinte
-          if (C.MODES[p.mode].readOnly) { clearTimeout(e.timer); state.expect = null; e.resolve({ kind: "status", isReply: true, complete: true, mode: p.mode, readOnlyActive: true }); }
-          else { e.active = false; e.param = p.mode; e.viaActive = true; }
-        }
-        $("mMode").textContent = C.MODES[p.mode].name;
-        // Durante as leituras ao ligar, a página já pede WATTS e Volt; só lê aqui se o 37 respondeu a um 02000000.
-        if (!C.MODES[p.mode].readOnly && (!state.reading || (e && e.viaActive))) send(C.readRequestFor(p.mode), "ler parâmetros do modo ativo");
-        else log("INFO", `modo ativo ${C.MODES[p.mode].name}: só leitura, nada é pedido`);
-      } else log("AVISO", `modo ativo desconhecido 0x${p.mode.toString(16)}`);
+    } else if (p.kind === "info37") {
+      log("INFO", `37: byte 3 = 0x${hexId(p.b3)}, byte 4 = ${p.b4 == null ? "—" : "0x" + hexId(p.b4)}${p.b4Mode != null ? ` (hipótese: modo ${modeName(p.b4Mode)})` : ""}; não é usado para saber o modo`);
+    } else if (p.kind === "cmdAck") {
+      state.ackCount++;
+      log("INFO", `05: o mod indicou que recebeu o comando${p.crcOk === false ? " (CRC não confere)" : ""}; a confirmação continua a ser a leitura do estado`);
+      if ($("lastAck")) $("lastAck").textContent = "recebido (05)";
     } else if (p.kind === "verifyCode") {
       $("verifyDigits").textContent = p.valid ? p.digits.join("") : p.digits.map(d => "0x" + d.toString(16)).join(" ");
       $("verifyBox").classList.remove("hidden");
@@ -924,8 +931,8 @@ if (typeof module !== "undefined") module.exports = { Core, runSelfTests };
     const e = state.expect;
     let asParam = p.isParamReply, hit = false;
     if (e && p.isReply && p.complete) {
-      if (e.param != null && p.mode === e.param) { hit = true; asParam = !e.viaActive; }
-      else if (e.active && !p.isParamReply) hit = true;
+      if (e.param != null && p.mode === e.param) { hit = true; asParam = true; }
+      else if (e.active && !p.isParamReply) { hit = true; asParam = false; }
     }
     return { asParam, hit, e };
   }
@@ -958,6 +965,7 @@ if (typeof module !== "undefined") module.exports = { Core, runSelfTests };
   function adjBlockReason() {
     if (!state.connected) return "Sem ligação.";
     if (state.locked) return "Envios bloqueados. Desligue e volte a ligar.";
+    if (!state.activeConfirmed) return "A confirmar o modo ativo (02000000)…";
     if (state.reading) return "A ler os valores do mod…";
     if (state.modeBusy) return "Há uma mudança de modo em curso.";
     if (!currentAdj()) return "O modo ativo não é WATTS nem Volt, ou ainda não há leitura do valor atual.";
@@ -1018,6 +1026,7 @@ if (typeof module !== "undefined") module.exports = { Core, runSelfTests };
       if (!yes) { log("INFO", "envio cancelado pelo utilizador"); powerMsg("warn", "Cancelado."); return; }
       if (!state.connected || state.locked || state.activeMode !== m) return;
     }
+    const ack0 = state.ackCount;
     if (!(await send(frame, label))) { if (!state.locked) lock("o envio falhou."); return; }
     // Leitura de volta em segundo plano: a interface continua a aceitar toques.
     await sleep(300);
@@ -1026,7 +1035,7 @@ if (typeof module !== "undefined") module.exports = { Core, runSelfTests };
     const got = a.get(rep);
     if (got !== target) { lock(`pedido ${a.fmt(target)}, mas o mod devolveu ${a.fmt(got)}.`); powerMsg("bad", $("lockBanner").textContent); return; }
     log("INFO", `confirmado: o mod reporta ${a.fmt(got)}`);
-    powerMsg("ok", `O mod confirmou ${a.fmt(got)}.`);
+    powerMsg("ok", `O mod confirmou ${a.fmt(got)}.${state.ackCount > ack0 ? " (05 recebido)" : ""}`);
   }
 
   // −/+: junta os toques seguidos e envia só o valor final, ~300 ms depois do último.
@@ -1102,6 +1111,7 @@ if (typeof module !== "undefined") module.exports = { Core, runSelfTests };
       btn.classList.toggle("on", active);
       let why = null;
       if (!c) why = "Sem ligação.";
+      else if (!state.activeConfirmed) why = "a confirmar o modo ativo (02000000)…";
       else if (active) why = "";
       else if (r.why) why = r.why;
       else if (isTc(m) && !state.testMode) why = "só com o “Modo de testes” ligado.";
@@ -1113,7 +1123,7 @@ if (typeof module !== "undefined") module.exports = { Core, runSelfTests };
       if (c && !active && why) hints.push(`${modeName(m)}: ${why}`);
       frames.push(`${modeName(m).padEnd(6)} ${r.frame ? C.toHex(r.frame) : "— " + r.why}`);
     }
-    $("modeHint").textContent = !c ? "Ligue ao mod para mudar de modo." : hints.join(" ");
+    $("modeHint").textContent = !c ? "Ligue ao mod para mudar de modo." : !state.activeConfirmed ? "A confirmar o modo ativo (02000000)…" : hints.join(" ");
     $("modeFrames").textContent = frames.join("\n");
     const bp = state.statusByMode[0x0b];
     $("roModes").innerHTML = `<div><span>${C.MODES[0x0b].name}${state.activeMode === 0x0b ? " (ativo)" : ""}</span><span>${bp && bp.complete ? bp.valueText : "—"} · só leitura</span></div>`;
@@ -1135,7 +1145,7 @@ if (typeof module !== "undefined") module.exports = { Core, runSelfTests };
 
   async function switchMode(m) {
     if (!SWITCHABLE.includes(m)) { log("BLOQ", `mudança para 0x${hexId(m)} não permitida`); return; }
-    if (!state.connected || state.locked || state.modeBusy || state.reading || W.running) return;
+    if (!state.connected || !state.activeConfirmed || state.locked || state.modeBusy || state.reading || W.running) return;
     if (isTc(m) && !state.testMode) { modeMsg("bad", "TC só com o “Modo de testes” ligado: nada enviado."); return; }
     const r = modeFrameFor(m);
     if (!r.frame) { log("BLOQ", `${modeName(m)}: ${r.why}`); modeMsg("bad", `Bloqueado — ${modeName(m)}: ${r.why}`); return; }
@@ -1149,8 +1159,10 @@ if (typeof module !== "undefined") module.exports = { Core, runSelfTests };
         if (!state.connected || state.locked) return;
       }
       modeMsg("warn", `A mudar para ${modeName(m)}…`);
+      const ack0 = state.ackCount;
       if (!(await send(r.frame, label))) { if (!state.locked) lock("o envio da mudança de modo falhou."); modeMsg("bad", $("lockBanner").textContent); return; }
       await sleep(300);
+      if (state.ackCount > ack0) modeMsg("warn", `Recebido (05). A confirmar ${modeName(m)} pela leitura do estado…`);
       // 1) Que modo está ativo agora?
       const now = await ask(C.fromHex("02000000"), "ler modo ativo após mudança", { active: true });
       if (!now) { lock(`o mod não respondeu a 02000000 em ${VERIFY_TIMEOUT_MS / 1000} s.`); modeMsg("bad", $("lockBanner").textContent); return; }
@@ -1158,7 +1170,7 @@ if (typeof module !== "undefined") module.exports = { Core, runSelfTests };
         const diff = compareReply(m, r.frame, now);
         if (diff) { lock(diff); modeMsg("bad", $("lockBanner").textContent); return; }
         log("INFO", `modo mudou: ${modeName(m)}, ${stateText(m, now)}`);
-        modeMsg("ok", `Modo ${modeName(m)} confirmado pelo mod (${stateText(m, now)}).`);
+        modeMsg("ok", `Modo ${modeName(m)} confirmado pelo mod (${stateText(m, now)}).${state.ackCount > ack0 ? " Recebido (05)." : ""}`);
         return;
       }
       // 2) O modo não mudou: ver os valores desse modo.
@@ -1225,8 +1237,9 @@ if (typeof module !== "undefined") module.exports = { Core, runSelfTests };
   };
 
   // ---------- Leituras (Avançado) ----------
-  // Ao ligar: modo ativo (02000000), 36000027, leitura de WATTS (02000012) e Volt (02000011),
-  // e de novo 02000000 para confirmar que as leituras não mudaram o modo ativo. Se mudarem, bloqueia.
+  // Ao ligar: modo ativo (02000000), 36000027 (só registado), leitura de WATTS (02000012), Volt (02000011)
+  // e TC (02000018, 02000019, 0200001a), e de novo 02000000 para confirmar que as leituras não mudaram o modo ativo.
+  // Se mudarem, bloqueia. O modo ativo vem só das respostas 03 a 02000000 (e das notificações 07).
   async function initialReads() {
     if (state.reading || !state.connected) return;
     state.reading = true; refreshUi();
@@ -1238,16 +1251,16 @@ if (typeof module !== "undefined") module.exports = { Core, runSelfTests };
       await sleep(400);
       const before = a0 ? a0.mode : null;
       lines.push(before == null ? "02000000 → sem resposta em 4 s" : `02000000 → modo ativo ${modeName(before)}`);
-      for (const m of [0x02, 0x01]) {
+      for (const m of [0x02, 0x01, 0x08, 0x09, 0x0a]) {
         if (!state.connected || state.locked) return;
         const req = C.readRequestFor(m);
         const r = await ask(req, `ler ${modeName(m)} ao ligar`, { param: m });
-        lines.push(r ? `${C.toHex(req, "")} → ${modeName(m)} ${ADJ[m].fmt(ADJ[m].get(r))} (resposta ${r.cmd.toString(16).padStart(2, "0")} 00 00 ${hexId(r.sub)})` : `${C.toHex(req, "")} → sem resposta em 4 s`);
+        lines.push(r ? `${C.toHex(req, "")} → ${modeName(m)} ${stateText(m, r)} (resposta ${r.cmd.toString(16).padStart(2, "0")} 00 00 ${hexId(r.sub)})` : `${C.toHex(req, "")} → sem resposta em 4 s`);
       }
       if (!state.connected || state.locked) return;
       const a1 = await ask(C.fromHex("02000000"), "confirmar modo ativo", { active: true });
       if (before == null || !a1) { lines.push("⚠ Não deu para confirmar o modo ativo (sem resposta a 02000000)."); log("AVISO", "leituras ao ligar: modo ativo por confirmar"); }
-      else if (a1.mode !== before) { lines.push(`✖ O modo ativo mudou de ${modeName(before)} para ${modeName(a1.mode)} depois das leituras.`); lock(`as leituras de WATTS/Volt mudaram o modo ativo de ${modeName(before)} para ${modeName(a1.mode)}.`); }
+      else if (a1.mode !== before) { lines.push(`✖ O modo ativo mudou de ${modeName(before)} para ${modeName(a1.mode)} depois das leituras.`); lock(`as leituras de WATTS/Volt/TC mudaram o modo ativo de ${modeName(before)} para ${modeName(a1.mode)}.`); }
       else { lines.push(`✔ 02000000 antes e depois: ${modeName(before)}. As leituras não mudaram o modo ativo.`); log("INFO", `leituras ao ligar: o modo ativo continua ${modeName(before)}`); }
     } finally {
       $("initInfo").textContent = lines.join("\n") || "—";
@@ -1266,7 +1279,7 @@ if (typeof module !== "undefined") module.exports = { Core, runSelfTests };
 
   // ---------- Ligação ----------
   function onDisconnected() {
-    state.connected = false; state.txChar = null; state.findPlaying = false;
+    state.connected = false; state.txChar = null; state.findPlaying = false; state.activeConfirmed = false;
     cancelTaps(); W.wanted = null; W.queued = null;
     cancelExpect();
     closeConfirm(false);
@@ -1294,7 +1307,7 @@ if (typeof module !== "undefined") module.exports = { Core, runSelfTests };
       rx.removeEventListener("characteristicvaluechanged", onNotify);
       rx.addEventListener("characteristicvaluechanged", onNotify);
       await rx.startNotifications();
-      state.connected = true; state.activeMode = null; state.statusByMode = {};
+      state.connected = true; state.activeMode = null; state.statusByMode = {}; state.activeConfirmed = false; state.ackCount = 0;
       cancelTaps(); W.wanted = null; W.queued = null;
       unlock(); $("powerMsg").classList.add("hidden");
       log("INFO", `ligado; notificações ativas; escrita ${state.writeWithResponse ? "com" : "sem"} resposta`);
@@ -1326,7 +1339,7 @@ if (typeof module !== "undefined") module.exports = { Core, runSelfTests };
 
   // ---------- PWA ----------
   // Versão mostrada no topo. Tem de acompanhar VERSION em sw.js ("mod-ble-" + APP_VERSION).
-  const APP_VERSION = "dev-modos-5";
+  const APP_VERSION = "dev-modos-6";
   $("appVer").textContent = APP_VERSION;
   let installPrompt = null;
   window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installPrompt = e; $("btnInstall").classList.remove("hidden"); });

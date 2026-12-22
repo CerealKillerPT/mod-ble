@@ -4,7 +4,7 @@
 // - Ao instalar, descarrega tudo com cache:"reload" para não guardar cópias antigas do browser.
 // Ao publicar, mude VERSION (e APP_VERSION no index.html, que é o que aparece no topo).
 // Cache própria da versão dev: o prefixo não coincide com o da v1.0 ("mod-ble-1…").
-const VERSION = "mod-ble-dev-modos-5";
+const VERSION = "mod-ble-dev-modos-6";
 const FILES = ["./", "./index.html", "./manifest.webmanifest", "./icon.svg", "./icon-192.png", "./icon-512.png"];
 
 self.addEventListener("install", event => {
