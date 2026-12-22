@@ -348,6 +348,39 @@ Os separadores de temperatura e de voltagem seguem o mesmo padrão: o Fragment 2
 
 ---
 
+### 1.12 Registo de modos real (Jackaroo Dual, 2026-12-22) 🟢
+
+O utilizador mudou o modo **nos botões do mod**, com a página só a escutar. O mod enviou uma notificação `07 00 00 MM` (20 bytes, CRC-16/MODBUS LE válido) em cada mudança:
+
+| # | MM | Nome no ecrã | Bytes 4–5 | Byte 6 | Bytes 7–8 | Trama |
+|---|---|---|---|---|---|---|
+| 1 | `0b` | **BP(turbo)** | `32 00` = 50 | `00` | `00 00` | `07 00 00 0b 32 00 00 00 00 e7 03 c2 32 01 03 06 00 00 2d de` |
+| 2 | `01` | **Volt** | `2c 01` = 300 → 3,00 V | `00` | `00 00` | `07 00 00 01 2c 01 00 00 00 e7 03 c2 32 01 03 06 00 00 bb 46` |
+| 3 | `0a` | **TCSS** | `c2 81` → 450 °F | `32` = 50 | `4c 04` = 1100 | `07 00 00 0a c2 81 32 4c 04 e7 03 c2 32 01 03 06 00 00 73 ad` |
+| 4 | `08` | **TCNI** | `c2 81` → 450 °F | `32` = 50 | `64 19` = 6500 | `07 00 00 08 c2 81 32 64 19 e7 03 c2 32 01 03 06 00 00 e0 63` |
+| 5 | `09` | **TCTI** | `c2 81` → 450 °F | `32` = 50 | `a0 0f` = 4000 | `07 00 00 09 c2 81 32 a0 0f e7 03 c2 32 01 03 06 00 00 29 da` |
+| 6 | `02` | **WATTS** | `32 00` = 50 W | `00` | `00 00` | `07 00 00 02 32 00 00 00 00 e7 03 c2 32 01 03 06 00 00 e4 d8` |
+
+Os bytes 9–15 são iguais nas 6 tramas: 9,99 Ω (sem atomizador), 78530 puffs, bateria 1 = 3 e bateria 2 = 6.
+
+**Confirmado 🟢**
+- Uma mudança de modo feita no mod gera uma notificação `07 00 00 MM` com o estado completo **do novo modo**, no mesmo layout de §1.5.
+- Os códigos dos modos neste mod são `02` WATTS, `01` Volt, `08` TCNI, `09` TCTI, `0a` TCSS e **`0b` BP(turbo)**.
+  - `0b` não existe no código da app original.
+- Voltagem: `u16/100` → 3,00 V ✔.
+- Temperatura: 12 bits, com o nibble `8` = °F → 450 °F ✔.
+- **Cada modo tem o seu próprio valor guardado** no mod: WATTS 50 W, Volt 3,00 V, TC 450 °F.
+
+**Não observado neste registo**
+- `03`–`07` (S, H, DL, MTL, App). ⚠️ O mod pode não ter estes modos, ou o utilizador pode não ter passado por eles.
+  - Dos modos de potência, **só o `02` (WATTS) está confirmado**.
+
+**Suposições ⚠️**
+- **BP(turbo):** os bytes 4–5 = 50 podem ser os watts do WATTS repetidos, ou outra coisa.
+- **Modos TC:** o byte 6 = 50 deve ser a potência máxima em TC, e os bytes 7–8 devem ser o TCR × 10⁻⁶ (SS 0,00110, Ni 0,00650, Ti 0,00400), por serem valores típicos de TCR. Nenhuma das duas está provada.
+
+---
+
 ## 2. O que fica por confirmar no mod real (tudo só de leitura)
 
 Ver também a tabela §1.10.
