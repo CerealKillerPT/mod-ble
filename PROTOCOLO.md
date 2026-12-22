@@ -381,6 +381,48 @@ Os bytes 9–15 são iguais nas 6 tramas: 9,99 Ω (sem atomizador), 78530 puffs,
 
 ---
 
+### 1.13 Tramas `04` de Volt e TC na app original ✅ (smali, 2026-12-22)
+
+Ficheiros: `ControlDevice2Fragment.smali` (TC) e `ControlDevice3Fragment.smali` (Volt), comparados com `ControlDevice1Fragment.sendPower` (WATTS).
+
+**Leitura das notificações em TC** (`ControlDevice2Fragment.showDeviceNotifyData`, todos os `substring` com os índices resolvidos):
+- Bytes lidos: 0–2, 3, 4 e 5 (temperatura e nibble °F/°C), **6 → `progress2`, mostrado com "W"**, 9–10, 11–13, 14 e 15.
+- ✅ **Byte 6 = limite de watts em TC.** É posto na barra de potência e mostrado com a unidade "W".
+- ✅ **Os bytes 7–8 nunca são lidos.** Não há "TCR" em nenhum ponto da app (smali e recursos). ⚠️ Por isso a leitura "TCR × 1 000 000" (Ni 6500, Ti 4000, SS 1100) **não é confirmada pelo código**. Só se apoia nos valores típicos de TCR desses metais.
+
+**Envio em TC**, por duas vias:
+1. **`seekSave` → `sendLine` → `postMetalType`**, ao mexer na temperatura ou ao mudar de metal:
+   - monta `04 00 00 0M` + temperatura LE (com o nibble `8` para °F) + byte 6 (`progress2`) + **11 bytes a `00`**;
+   - ⚠️ **põe os bytes 7–8 (o "TCR") a zero**;
+   - mantém o byte 6.
+2. **Eco da primeira trama** (`isFirst`): envia `04 00 00 0M` mais os bytes 4…17 **tal como foram recebidos**, mantendo os bytes 6 e 7–8, mas também a resistência, os puffs e as baterias.
+
+**Volt** (`ControlDevice3Fragment`):
+- `seekSave` monta `04 00 00 01` + volts×100 em LE + 13 bytes a `00`.
+- Também há o mesmo eco da primeira trama.
+
+**CRC**
+- ⚠️ Em **TC e Volt**, `Make_CRC` é calculado, mas o resultado é **descartado**: `toString()` sem `move-result` em `postMetalType`, e `Make_CRC` sem `move-result` em `ControlDevice3Fragment.seekSave`. O que é escrito tem **18 bytes, sem CRC**. Parece um bug da app. ❓ Não se sabe se o mod aceita estas tramas sem CRC.
+- ✅ O `sendPower` de WATTS acrescenta o CRC: 20 bytes, confirmado no mod.
+
+**Tramas `04` com os valores que o mod tem** (registo §1.12). São só propostas e **não foram enviadas**:
+
+| Modo | Proposta (20 B, CRC-16/MODBUS LE) | App original, `seekSave` (18 B, sem CRC) |
+|---|---|---|
+| WATTS `02` | `04 00 00 02 32 00 00 00 00 00 00 00 00 00 00 00 00 00 81 26` | com CRC, igual à proposta |
+| Volt `01` | `04 00 00 01 2c 01 00 00 00 00 00 00 00 00 00 00 00 00 de b8` | `04 00 00 01 2c 01` + 12×`00` |
+| TC Ni `08` | `04 00 00 08 c2 81 32 64 19 00 00 00 00 00 00 00 00 00 85 9d` | `04 00 00 08 c2 81 32 00 00` + 9×`00` (TCR a zero) |
+| TC Ti `09` | `04 00 00 09 c2 81 32 a0 0f 00 00 00 00 00 00 00 00 00 4c 24` | `04 00 00 09 c2 81 32 00 00` + 9×`00` (TCR a zero) |
+| TC SS `0a` | `04 00 00 0a c2 81 32 4c 04 00 00 00 00 00 00 00 00 00 16 53` | `04 00 00 0a c2 81 32 00 00` + 9×`00` (TCR a zero) |
+
+A proposta mantém o valor principal, o byte 6 e os bytes 7–8 tal como o mod os reportou, e põe a zero os bytes 9–17 (resistência, puffs e baterias são dados de leitura).
+
+**Bypass `0b`:** não existe na app original. A página só o mostra e nunca envia nada para este modo (nem `0200001b`, nem `04 … 0b`).
+
+**Modos `03`–`07`:** não existem no Jackaroo Dual (indicação do utilizador). Ficam escondidos na página.
+
+---
+
 ## 2. O que fica por confirmar no mod real (tudo só de leitura)
 
 Ver também a tabela §1.10.

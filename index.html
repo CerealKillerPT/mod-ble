@@ -241,17 +241,21 @@ const Core = (() => {
   const CHUNK = 20, CHUNK_DELAY_MS = 100;
   const WATTS_MIN = 5, WATTS_MAX = 188;
 
+  // Nomes do ecrã do Jackaroo Dual (registo de modos real, PROTOCOLO.md §1.12).
+  // 03–07 existem no código da app original, mas não neste mod: ficam escondidos (absent).
+  // 0b (Bypass) só é mostrado; nunca é enviado (readOnly).
   const MODES = {
-    0x01: { name: "Voltagem", kind: "voltage" },
-    0x02: { name: "Potência — Normal", kind: "power" },
-    0x03: { name: "Potência — S", kind: "power" },
-    0x04: { name: "Potência — H", kind: "power" },
-    0x05: { name: "Potência — DL", kind: "power" },
-    0x06: { name: "Potência — MTL", kind: "power" },
-    0x07: { name: "Potência — App", kind: "power" },
-    0x08: { name: "Temperatura — Ni", kind: "temp" },
-    0x09: { name: "Temperatura — Ti", kind: "temp" },
-    0x0a: { name: "Temperatura — SS", kind: "temp" },
+    0x01: { name: "Volt", kind: "voltage" },
+    0x02: { name: "WATTS", kind: "power" },
+    0x03: { name: "Potência — S", kind: "power", absent: true },
+    0x04: { name: "Potência — H", kind: "power", absent: true },
+    0x05: { name: "Potência — DL", kind: "power", absent: true },
+    0x06: { name: "Potência — MTL", kind: "power", absent: true },
+    0x07: { name: "Potência — App", kind: "power", absent: true },
+    0x08: { name: "TC Ni", kind: "temp" },
+    0x09: { name: "TC Ti", kind: "temp" },
+    0x0a: { name: "TC SS", kind: "temp" },
+    0x0b: { name: "Bypass — BP(turbo)", kind: "bypass", readOnly: true },
   };
 
   const FIND_START = "30000000", FIND_STOP = "300000ff";
@@ -290,6 +294,7 @@ const Core = (() => {
 
   function readRequestFor(mode) {
     if (!MODES[mode]) throw new Error("modo desconhecido");
+    if (MODES[mode].readOnly) throw new Error("modo só de leitura: não se envia nada para este modo");
     return Uint8Array.of(0x02, 0x00, 0x00, 0x10 + mode);
   }
 
@@ -345,12 +350,13 @@ const Core = (() => {
       const sub = f[3];
       let mode = null, isParamReply = false;
       if (sub >= 0x11 && sub <= 0x1a) { mode = sub - 0x10; isParamReply = (b0 === 0x03); }
-      else if (sub >= 0x01 && sub <= 0x0a) { mode = sub; }
+      else if (sub >= 0x01 && sub <= 0x0b) { mode = sub; }
       if (mode === null) return { kind: "unknown" };
       const out = { kind: "status", cmd: b0, sub, mode, isReply: b0 === 0x03, isParamReply, complete: f.length >= 16 };
       if (!out.complete) return out;
       const info = MODES[mode];
       if (info.kind === "power") { out.watts = u16le(f, 4); out.valueText = `${out.watts} W`; }
+      else if (info.kind === "bypass") { out.raw45 = u16le(f, 4); out.valueText = "BP"; }
       else if (info.kind === "voltage") { out.volts = u16le(f, 4) / 100; out.valueText = `${out.volts.toFixed(2)} V`; }
       else { out.temp = ((f[5] & 0x0f) << 8) | f[4]; out.unit = (f[5] >> 4) === 0x8 ? "°F" : "°C"; out.valueText = `${out.temp} ${out.unit}`; }
       out.ohms = u16le(f, 9) / 100;
@@ -450,6 +456,14 @@ function runSelfTests() {
   t("Registo de modos: 03 00 00 02 não é mudança de modo", () => eq(C.modeChangeCode(C.fromHex("03000002")), null));
   t("Registo de modos: trama curta 07 00 não conta", () => eq(C.modeChangeCode(C.fromHex("0700")), null));
   t("Registo de modos não acrescenta comandos: 07000002 continua bloqueado", () => !C.checkAllowed(C.fromHex("07000002")).ok || "foi permitido");
+  // Registo real (PROTOCOLO.md §1.12)
+  t("REAL: 07 … 0b = Bypass, só leitura, CRC 2d de", () => { const p = C.parseFrame(C.fromHex("07 00 00 0b 32 00 00 00 00 e7 03 c2 32 01 03 06 00 00 2d de")); return json([p.kind, p.mode, p.valueText, p.crcOk, C.MODES[p.mode].readOnly], ["status", 11, "BP", true, true]); });
+  t("REAL: 07 … 01 = Volt 3.00 V", () => eq(C.parseFrame(C.fromHex("07 00 00 01 2c 01 00 00 00 e7 03 c2 32 01 03 06 00 00 bb 46")).valueText, "3.00 V"));
+  t("REAL: 07 … 08/09/0a = TC 450 °F, CRC válido", () => json(["07 00 00 08 c2 81 32 64 19 e7 03 c2 32 01 03 06 00 00 e0 63", "07 00 00 09 c2 81 32 a0 0f e7 03 c2 32 01 03 06 00 00 29 da", "07 00 00 0a c2 81 32 4c 04 e7 03 c2 32 01 03 06 00 00 73 ad"].map(h => { const p = C.parseFrame(C.fromHex(h)); return p.valueText + (p.crcOk ? "" : " CRC!"); }), ["450 °F", "450 °F", "450 °F"]));
+  t("Bypass: nunca se monta pedido de leitura 0200001b", () => throws(() => C.readRequestFor(0x0b)));
+  t("Bypass: 0200001b continua bloqueado", () => !allowed("0200001b") || "foi permitido");
+  t("Bypass: 04 com modo 0b bloqueado", () => !C.checkAllowed(C.withCrc(Uint8Array.of(4,0,0,0x0b,50,0,0,0,0,0,0,0,0,0,0,0,0,0))).ok || "foi permitido");
+  t("Modos 03–07 marcados como inexistentes neste mod", () => [3,4,5,6,7].every(m => C.MODES[m].absent) || "não");
   t("Notificação 330000ff = o som parou", () => eq(C.parseFrame(C.fromHex("330000ff")).kind, "findStopped"));
   t("Mudança espontânea 07 não conta como resposta", () => eq(C.parseFrame(C.withCrc(C.fromHex("07000002 3200 000000 e703 c23201 03 06"))).isReply, false));
 
@@ -597,7 +611,7 @@ if (typeof module !== "undefined") module.exports = { Core, runSelfTests };
     $("btnConnect").classList.toggle("hidden", c);
     $("btnDisconnect").classList.toggle("hidden", !c);
     $("btnRefresh").disabled = !c;
-    $("btnReadActive").disabled = !c || !C.MODES[state.activeMode];
+    $("btnReadActive").disabled = !c || !C.MODES[state.activeMode] || !!C.MODES[state.activeMode].readOnly;
     document.querySelectorAll("#advReads button").forEach(b => b.disabled = !c);
     const canPower = c && !state.locked && !!currentPowerStatus();
     ["btnMinus", "btnPlus", "btnSetWatts", "slWatts"].forEach(id => $(id).disabled = !canPower);
@@ -637,7 +651,8 @@ if (typeof module !== "undefined") module.exports = { Core, runSelfTests };
       if (p.modeKnown) {
         state.activeMode = p.mode;
         $("mMode").textContent = C.MODES[p.mode].name;
-        send(C.readRequestFor(p.mode), "ler parâmetros do modo ativo");
+        if (!C.MODES[p.mode].readOnly) send(C.readRequestFor(p.mode), "ler parâmetros do modo ativo");
+        else log("INFO", `modo ativo ${C.MODES[p.mode].name}: só leitura, nada é pedido`);
       } else log("AVISO", `modo ativo desconhecido 0x${p.mode.toString(16)}`);
     } else if (p.kind === "verifyCode") {
       $("verifyDigits").textContent = p.valid ? p.digits.join("") : p.digits.map(d => "0x" + d.toString(16)).join(" ");
@@ -877,8 +892,8 @@ if (typeof module !== "undefined") module.exports = { Core, runSelfTests };
     await send(C.fromHex("36000027"), "pedir modo ativo");
   }
   $("btnRefresh").onclick = initialReads;
-  $("btnReadActive").onclick = () => { if (C.MODES[state.activeMode]) send(C.readRequestFor(state.activeMode), "ler parâmetros do modo ativo"); };
-  for (const m of Object.keys(C.MODES).map(Number)) {
+  $("btnReadActive").onclick = () => { if (C.MODES[state.activeMode] && !C.MODES[state.activeMode].readOnly) send(C.readRequestFor(state.activeMode), "ler parâmetros do modo ativo"); };
+  for (const m of Object.keys(C.MODES).map(Number).filter(m => !C.MODES[m].absent && !C.MODES[m].readOnly)) {
     const b = document.createElement("button");
     b.textContent = `${C.toHex(C.readRequestFor(m), "")} · ${C.MODES[m].name}`;
     b.disabled = true;
