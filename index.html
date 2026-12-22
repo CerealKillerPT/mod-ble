@@ -46,6 +46,10 @@
   .power .slider input { flex: 1; height: 36px; accent-color: var(--accent); }
   .power .slider span { font-variant-numeric: tabular-nums; min-width: 3.6em; text-align: right; color: var(--muted); }
   .testpill { color: var(--warn); border-color: var(--warn); }
+  .modelog { display: grid; gap: 8px; margin-top: 10px; }
+  .modelog .entry { background: #15181b; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; display: grid; gap: 6px; }
+  .modelog .entry .top { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: .86rem; }
+  .modelog .entry input { font: inherit; padding: 7px 9px; border-radius: 8px; border: 1px solid #3a4047; background: #0e1012; color: var(--text); width: 100%; }
   .grid4 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .metric { background: #15181b; border: 1px solid var(--line); border-radius: 10px; padding: 10px; }
   .metric .label { font-size: .76rem; color: var(--muted); }
@@ -168,6 +172,17 @@
       <h2>Modo de testes</h2>
       <label><input type="checkbox" id="chkTest"> Modo de testes</label>
       <p class="muted" style="margin:6px 0 0">Ligado: cada mudança de watts mostra a trama e pede confirmação. Desligado: −1/+1, barra, campo e predefinições enviam logo. Em ambos os casos o valor é lido de volta do mod; se for diferente, nada mais é enviado até voltar a ligar.</p>
+    </section>
+
+    <section>
+      <h2>Registo de modos</h2>
+      <p class="muted" style="margin:0 0 8px">Só escuta: esta secção não envia nada ao mod. Mude o modo <b>no próprio mod</b>; cada notificação <span class="mono">07 00 00 MM</span> recebida fica registada aqui. Escreva em cada uma o nome que aparece no ecrã do mod.</p>
+      <div class="row">
+        <button id="btnModeCopy">Copiar registo</button>
+        <button id="btnModeClear">Limpar</button>
+        <span class="muted" id="modeCount">0 entradas</span>
+      </div>
+      <div id="modeLog" class="modelog"></div>
     </section>
 
     <section>
@@ -348,6 +363,11 @@ const Core = (() => {
     return { kind: "unknown" };
   }
 
+  // Notificação de mudança de modo feita no mod: 07 00 00 MM (MM = código do modo, qualquer valor).
+  function modeChangeCode(f) {
+    return (f && f.length >= 4 && f[0] === 0x07 && f[1] === 0 && f[2] === 0) ? f[3] : null;
+  }
+
   // Predefinições: só inteiros válidos, sem repetidos, ordenados, no máximo 12.
   function sanitizePresets(list) {
     if (!Array.isArray(list)) return [];
@@ -358,7 +378,7 @@ const Core = (() => {
     NUS_SERVICE, NUS_WRITE, NUS_NOTIFY, COMPANY_ID, CHUNK, CHUNK_DELAY_MS,
     WATTS_MIN, WATTS_MAX, MODES, FIND_START, FIND_STOP,
     toHex, fromHex, crc16modbus, withCrc, crcMatches, isValidWatts,
-    readRequestFor, buildPowerFrame, checkAllowed, parseFrame, sanitizePresets,
+    readRequestFor, buildPowerFrame, checkAllowed, parseFrame, sanitizePresets, modeChangeCode,
   };
 })();
 
@@ -424,6 +444,12 @@ function runSelfTests() {
     const f = C.fromHex("31000000FF" + "00".repeat(13) + "D0E8");
     return json([f.length, C.crcMatches(f), C.parseFrame(f).kind], [20, true, "unknown"]);
   });
+  t("Registo de modos: 07 00 00 05 → código 5", () => eq(C.modeChangeCode(C.fromHex("07000005")), 5));
+  t("Registo de modos: 07 com estado completo → código 2", () => eq(C.modeChangeCode(C.withCrc(C.fromHex("07000002 3200 000000 e703 c23201 03 06"))), 2));
+  t("Registo de modos: código desconhecido 0x0c também é registado", () => eq(C.modeChangeCode(C.fromHex("0700000c")), 12));
+  t("Registo de modos: 03 00 00 02 não é mudança de modo", () => eq(C.modeChangeCode(C.fromHex("03000002")), null));
+  t("Registo de modos: trama curta 07 00 não conta", () => eq(C.modeChangeCode(C.fromHex("0700")), null));
+  t("Registo de modos não acrescenta comandos: 07000002 continua bloqueado", () => !C.checkAllowed(C.fromHex("07000002")).ok || "foi permitido");
   t("Notificação 330000ff = o som parou", () => eq(C.parseFrame(C.fromHex("330000ff")).kind, "findStopped"));
   t("Mudança espontânea 07 não conta como resposta", () => eq(C.parseFrame(C.withCrc(C.fromHex("07000002 3200 000000 e703 c23201 03 06"))).isReply, false));
 
@@ -592,6 +618,8 @@ if (typeof module !== "undefined") module.exports = { Core, runSelfTests };
   function onNotify(ev) {
     const v = ev.target.value;
     const f = new Uint8Array(v.buffer, v.byteOffset, v.byteLength).slice();
+    const modeCode = C.modeChangeCode(f);
+    if (modeCode !== null) recordModeChange(f, modeCode);
     const p = C.parseFrame(f);
     let summary = p.kind;
     if (p.kind === "status") summary = `estado modo 0x${p.mode.toString(16).padStart(2, "0")}${p.complete ? ` ${p.valueText}, ${p.ohms.toFixed(2)} Ω, puffs ${p.puffs}, bat ${batText(p.bat1)} / ${batText(p.bat2)}` : " (curta)"}`;
@@ -624,6 +652,52 @@ if (typeof module !== "undefined") module.exports = { Core, runSelfTests };
     }
     refreshUi();
   }
+
+  // ---------- Registo de modos (só escuta; nunca envia) ----------
+  const MODELOG_KEY = "modble.modelog.v1";
+  function loadModeLog() { try { const v = JSON.parse(localStorage.getItem(MODELOG_KEY) || "[]"); return Array.isArray(v) ? v : []; } catch { return []; } }
+  let modeLog = loadModeLog();
+  function saveModeLog() { try { localStorage.setItem(MODELOG_KEY, JSON.stringify(modeLog)); } catch (e) { log("AVISO", `não foi possível guardar o registo de modos: ${e.message}`); } }
+  function recordModeChange(f, code) {
+    const p = C.parseFrame(f);
+    modeLog.push({
+      t: new Date().toISOString(),
+      hex: C.toHex(f),
+      code,
+      page: C.MODES[code] ? C.MODES[code].name : "desconhecido",
+      value: p.kind === "status" && p.complete ? p.valueText : "",
+      name: "",
+    });
+    saveModeLog(); renderModeLog();
+  }
+  function hh(iso) { return new Date(iso).toLocaleTimeString("pt-PT", { hour12: false }); }
+  function codeHex(c) { return "0x" + c.toString(16).padStart(2, "0"); }
+  function renderModeLog() {
+    const box = $("modeLog"); box.innerHTML = "";
+    $("modeCount").textContent = `${modeLog.length} ${modeLog.length === 1 ? "entrada" : "entradas"}`;
+    modeLog.forEach((e, i) => {
+      const div = document.createElement("div"); div.className = "entry";
+      const top = document.createElement("div"); top.className = "top";
+      for (const txt of [`#${i + 1}  ${hh(e.t)}`, `MM = ${codeHex(e.code)}`, `página: ${e.page}`, e.value ? `valor: ${e.value}` : ""]) {
+        if (!txt) continue; const sp = document.createElement("span"); sp.textContent = txt; top.appendChild(sp);
+      }
+      const hex = document.createElement("div"); hex.className = "mono muted"; hex.textContent = e.hex;
+      const inp = document.createElement("input"); inp.type = "text"; inp.placeholder = "Nome no ecrã do mod (ex.: POWER, S, H…)"; inp.value = e.name;
+      inp.setAttribute("aria-label", `Nome no ecrã para a entrada ${i + 1}`);
+      inp.oninput = () => { modeLog[i].name = inp.value; saveModeLog(); };
+      div.append(top, hex, inp); box.appendChild(div);
+    });
+  }
+  $("btnModeCopy").onclick = async () => {
+    const lines = [`# Registo de modos — ${new Date().toLocaleString("pt-PT")} — ${modeLog.length} entradas`];
+    modeLog.forEach((e, i) => lines.push(`${i + 1}. ${hh(e.t)}  MM=${codeHex(e.code)}  ecrã: "${e.name.trim() || "?"}"  página: ${e.page}${e.value ? "  valor: " + e.value : ""}  trama: ${e.hex}`));
+    const text = lines.join("\n");
+    try { await navigator.clipboard.writeText(text); }
+    catch { const ta = document.createElement("textarea"); ta.value = text; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove(); }
+    log("INFO", "registo de modos copiado");
+  };
+  $("btnModeClear").onclick = () => { if (modeLog.length && confirm(`Apagar as ${modeLog.length} entradas do registo de modos?`)) { modeLog = []; saveModeLog(); renderModeLog(); } };
+  renderModeLog();
 
   // ---------- Verificação ----------
   $("btnVerifyOk").onclick = () => { $("verifyBox").classList.add("hidden"); send(C.fromHex("F600000000000000"), "verificação: aceitar"); };

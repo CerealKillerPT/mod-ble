@@ -223,7 +223,7 @@ Layout por índice de byte. Fonte: `ControlDevice1/2/3Fragment.smali` (`fillPowe
 | Envio | Significado | Fonte |
 |---|---|---|
 | `0400000M` + valor + zeros + CRC | Definir potência/valor do modo `M` (`01` voltagem, `02`–`07` potência, `08`–`0a` temperatura). 🟢 **Potência confirmada no mod real** (§1.9 C) | `sendPower`, `ControlDevice2/3Fragment` |
-| `0300001X`, `0700000X` (enviados pela app) | ⚠️ selecionar ou confirmar um modo | `ControlDevice1/2Fragment` (`OnClick`) |
+| ~~`0300001X`, `0700000X` (enviados pela app)~~ | ✅ **Corrigido (§1.11):** a app **não envia** estas tramas. Só as **compara** com as notificações recebidas (`fillPower`, `ControlDeviceActivity.showDeviceNotifyData`) | — |
 | `120000`, `180000`, `1E0000`, `240000`, `2A0000` + pontos | ⚠️ gravar curvas (S/H/DL/MTL/App) | `ControlDevice1Fragment` (`postCurve`, `sendLine`) |
 | `140000`, `1A0000`, `200000`, `260000`, `2c0000` | ⚠️ ler ou repor curvas por modo | `ControlDevice1Fragment` |
 | `3600008A` | ❓ definida em `BLEInstructions`, nunca usada | |
@@ -322,6 +322,29 @@ Esta trama é agora um autoteste da página (`index.html`).
 | `0xAA` na bateria 2 (sem 2.ª bateria) | ⚠️ não observado |
 | Modos `03`–`07`, voltagem e temperatura | ⚠️ não testados |
 | Marcador `ff8888` no anúncio | ⚠️ não verificado |
+
+### 1.11 Mudança de modo na app original ✅ (análise do smali, 2026-12-22)
+
+Ficheiros: `main/device/f/ControlDevice1Fragment.smali` (potência), `ControlDevice2Fragment.smali` (temperatura), `ControlDevice3Fragment.smali` (voltagem), `main/device/ControlDeviceActivity.smali`.
+
+**Não existe um comando próprio de "mudar de modo".** A `BLEInstructions` não tem nenhuma constante para isso. As strings `0300001X` e `0700000X` só aparecem em comparações com o que é **recebido**:
+- `fillPower` testa `03000012`…`03000017` e `07000002`…`07000007` no início da notificação.
+- `ControlDeviceActivity.showDeviceNotifyData` muda o separador da app quando chega `07 00 00 MM` ou `03 00 00 MM`.
+
+**O que a app envia quando se toca num separador de modo** (`ControlDevice1Fragment.OnClick`, por exemplo no ramo de S):
+1. `setS()`: só mexe na interface (cores e texto). Também define `curveFlag = "s"`.
+2. `getLine("120000")`: escreve **3 bytes sem CRC**. É o comando de curva do modo: `120000` S, `180000` H, `1E0000` DL, `240000` MTL, `2A0000` App (BLE05–BLE09). No ramo Normal não há `getLine`.
+3. `setModel()` agenda, para **1 s depois** (`postDelayed 0x3e8`), uma lambda que chama `seekSave()`.
+4. `seekSave()` converte `curveFlag` em modo (`no`→0, `s`→1, `h`→2, `dl`→3, `mtl`→4, `app`→5) e escolhe o prefixo `04000002`…`04000007`. Depois chama `sendPower`, que envia **a mesma trama de potência**: `04 00 00 0M | PP | 00×13 | CRC-16/MODBUS LE` (20 bytes).
+5. `PP` é o campo `power` da app, isto é, **o valor que estava no ecrã**, preenchido pelo `fillPower` com a última trama recebida (do modo anterior).
+
+Os separadores de temperatura e de voltagem seguem o mesmo padrão: o Fragment 2 tem `04000008`/`09`/`0a` e o Fragment 3 tem `04000001`.
+
+**Conclusões**
+- ✅ A única trama que a app envia e que tem um modo diferente do atual é `04 00 00 0M PP … CRC`. **Leva sempre um valor de watts e CRC.**
+- ⚠️ O código **não prova** que esta trama ativa o modo `M` no mod. Só mostra que é o que a app envia depois de mudar de separador. A trama pode ativar o modo, ou apenas gravar a potência do modo `M`.
+- ⚠️ **Resposta esperada:** não está no código como resposta direta ao `04`. A app reage a `07 00 00 MM` (muda o separador) e a `03 00 00 1X`/`0X` (preenche os valores). Que o mod envie `07` depois de um `04` de outro modo é uma suposição.
+- Por isso, **não é possível mudar de modo sem enviar watts** usando o que o código mostra. O "Registo de modos" (página, separador Avançado) recolhe as notificações `07 00 00 MM` reais, para confirmar os códigos e os nomes do ecrã antes de qualquer envio.
 
 ---
 
