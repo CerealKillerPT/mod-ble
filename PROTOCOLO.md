@@ -316,11 +316,14 @@ Esta trama é agora um autoteste da página (`index.html`).
 | `36000027` → `37 00 00 MM` (modo ativo) | 🟢 a página depende disto para mostrar os watts; funcionou |
 | `0200001X` → `03 …` do modo X com o valor atual | 🟢 funcionou; byte 3 ❓ |
 | `04 00 00 0M PP 00×13 CRC`, 5–188 W, num só envio | 🟢 confirmado (modo em uso) |
+| `04 00 00 02 …` / `04 00 00 01 …` mudam o modo ativo entre WATTS e Volt | 🟢 confirmado (§1.14) |
 | `30000000` / `300000ff` (tocar / parar o som) | 🟢 confirmado |
 | Verificação `fd` / `F6…` | 🟢 **não foi pedida** neste mod; código mantido por segurança |
 | `330000ff` (o som parou) | ⚠️ não observado em hex |
 | `0xAA` na bateria 2 (sem 2.ª bateria) | ⚠️ não observado |
-| Modos `03`–`07`, voltagem e temperatura | ⚠️ não testados |
+| Modos `03`–`07` | não existem neste mod |
+| Voltagem: mudar para Volt com `04 00 00 01` | 🟢 confirmado |
+| Temperatura (TC) por `04` | ⚠️ não testado (bloqueado) |
 | Marcador `ff8888` no anúncio | ⚠️ não verificado |
 
 ### 1.11 Mudança de modo na app original ✅ (análise do smali, 2026-12-22)
@@ -423,7 +426,7 @@ A proposta mantém o valor principal, o byte 6 e os bytes 7–8 tal como o mod o
 
 ---
 
-### 1.14 Mudança de modo pela página (só WATTS e Volt, em /dev/) 🧪 (2026-12-22)
+### 1.14 Mudança de modo pela página (só WATTS e Volt, em /dev/) 🟢 (2026-12-22)
 
 - **Tramas permitidas:** `04 00 00 02 | W | 13×00 | CRC` (5–188 W) e `04 00 00 01 | V×100 LE | 12×00 | CRC` (0,50–8,00 V). Para 50 W e 3,00 V dão exatamente `… 81 26` e `… de b8`, que são as tramas pedidas pelo utilizador.
 - **TC (`08`/`09`/`0a`) e Bypass (`0b`):** continuam bloqueados em `04`. Só são mostrados.
@@ -434,7 +437,25 @@ A proposta mantém o valor principal, o byte 6 e os bytes 7–8 tal como o mod o
   - Se o mod estiver no modo pedido, compara o valor e bloqueia se for diferente.
   - Se não estiver, avisa que **o modo não mudou** e lê o valor desse modo com `0200001M`. Bloqueia se o valor for diferente.
   - Se não houver resposta em 4 s, bloqueia.
-- ❓ **Ainda por confirmar no mod real:** se `04` muda o modo ativo ou só grava o valor do modo.
+- 🟢 **Confirmado no mod real pelo utilizador:** `04 00 00 0M …` com CRC **muda o modo ativo**, nos dois sentidos entre WATTS (`02`) e Volt (`01`). Não há um comando próprio de mudança de modo: o `04` grava o valor e ativa o modo.
+  - Tramas usadas: `04 00 00 02 32 00×13 81 26` (50 W) e `04 00 00 01 2c 01 00×12 de b8` (3,00 V).
+  - ⚠️ Continua por testar com TC (`08`/`09`/`0a`), que fica bloqueado. O Bypass (`0b`) nunca é enviado.
+  - ❓ Sem captura hex da resposta `07`/`03` a seguir ao `04`. A página confirma a mudança com `02000000`.
+
+---
+
+### 1.15 Página dev-modos-3: Volt e leituras ao ligar (2026-12-22)
+
+- **Ao ligar:** a página envia `02000000`, `36000027`, `02000012` (WATTS) e `02000011` (Volt), e depois outra vez `02000000`.
+  - Se o modo ativo depois das leituras não for o mesmo de antes, **bloqueia**.
+  - O resultado aparece em Avançado → "Leituras ao ligar", com o byte 3 de cada resposta (`1X` ou `0X`, que continua ❓).
+- **Respostas a `0200001M`:** a página trata-as sempre como leitura de parâmetros e não muda o modo ativo no ecrã, mesmo que o byte 3 venha `0M`. Os pedidos com resposta esperada são feitos um de cada vez.
+- **Volt (`01`):**
+  - `−`/`+` de 0,1 V e barra de 0,50 a 8,00 V (centésimos de V, passo 0,1). Só envia ao largar a barra.
+  - Depois de cada envio, lê com `02000011` e bloqueia se o valor for diferente.
+  - Mostra os watts estimados (V² / Ω) quando há atomizador e avisa em destaque acima de 188 W. A estimativa não bloqueia.
+- **Mudança de modo:** com o "Modo de testes" desligado, muda logo, sem confirmação. Continua a confirmar com `02000000`.
+- **TC e Bypass:** só leitura, como antes.
 
 ---
 
