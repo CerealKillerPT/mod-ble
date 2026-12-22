@@ -3,266 +3,346 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#111315">
+<meta name="theme-color" content="#0e1116">
 <title>Mod BLE</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
 <style>
-  :root {
-    --bg: #111315; --panel: #1b1e21; --line: #2c3035; --text: #e6e8ea; --muted: #9aa1a8;
-    --accent: #4fa3ff; --ok: #3ec27a; --warn: #f0b429; --bad: #f25f5c;
-    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  }
+  :root { --bg:#0e1116; --panel:#1a1f27; --line:#39424e; --text:#eef1f4; --muted:#b9c1ca; --ok:#5be39a; --warn:#ffd65c; --bad:#ff8787; --acc:#ff9f43;
+          font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--text); line-height: 1.4; }
-  main { max-width: 560px; margin: 0 auto; padding: 12px 14px 40px; display: grid; gap: 12px; }
-  header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-  h1 { font-size: 1.05rem; margin: 0; }
-  h2 { font-size: .8rem; margin: 0 0 10px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
-  section { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
-  button { font: inherit; background: #2a2f35; color: var(--text); border: 1px solid #3a4047; border-radius: 10px; padding: 9px 13px; cursor: pointer; touch-action: manipulation; }
-  button:hover:not(:disabled) { border-color: var(--accent); }
-  button:disabled { opacity: .4; cursor: not-allowed; }
-  button.primary { background: var(--accent); border-color: var(--accent); color: #06121f; font-weight: 600; }
-  button.danger { border-color: var(--bad); color: var(--bad); }
-  input[type=number] { font: inherit; width: 6em; padding: 9px; border-radius: 10px; border: 1px solid #3a4047; background: #0e1012; color: var(--text); }
-  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-  .muted { color: var(--muted); font-size: .86rem; }
-  .pill { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: .8rem; border: 1px solid var(--line); white-space: nowrap; }
-  .pill-off { color: var(--muted); } .pill-on { color: var(--ok); border-color: var(--ok); } .pill-lock { color: var(--bad); border-color: var(--bad); }
-  .tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 4px; }
-  .tabs button { border: none; background: transparent; }
-  .tabs button[aria-selected=true] { background: #2a2f35; font-weight: 600; }
-  /* Uso diário */
-  .power { text-align: center; }
-  .power .mode { color: var(--muted); font-size: .9rem; min-height: 1.3em; }
-  .power .dial { display: grid; grid-template-columns: 76px 1fr 76px; align-items: center; gap: 8px; margin: 6px 0 2px; }
-  .power .big { white-space: nowrap; font-size: clamp(2.8rem, 15vw, 5rem); font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; }
-  .power .big small { font-size: .38em; font-weight: 600; color: var(--muted); margin-left: 4px; }
-  .power .step { height: 76px; font-size: 1.5rem; font-weight: 700; border-radius: 18px; }
-  .power .wanted { color: var(--warn); font-size: .9rem; min-height: 1.3em; margin-top: 4px; }
-  .power .slider { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
-  .power .slider input { flex: 1; height: 36px; accent-color: var(--accent); }
-  .power .slider span { font-variant-numeric: tabular-nums; min-width: 3.6em; text-align: right; color: var(--muted); }
-  .testpill { color: var(--warn); border-color: var(--warn); }
-  .modelog { display: grid; gap: 8px; margin-top: 10px; }
-  .modelog .entry { background: #15181b; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; display: grid; gap: 6px; }
-  .modelog .entry .top { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: .86rem; }
-  .modelog .entry input { font: inherit; padding: 7px 9px; border-radius: 8px; border: 1px solid #3a4047; background: #0e1012; color: var(--text); width: 100%; }
-  .grid4 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-  .metric { background: #15181b; border: 1px solid var(--line); border-radius: 10px; padding: 10px; }
-  .metric .label { font-size: .76rem; color: var(--muted); }
-  .metric .value { font-size: 1.3rem; font-variant-numeric: tabular-nums; margin-top: 2px; }
-  .bars { display: flex; gap: 3px; margin-top: 6px; }
-  .bars span { flex: 1; max-width: 18px; height: 10px; border-radius: 2px; background: #2c3035; }
-  .bars span.on { background: var(--ok); }
-  .bars.low span.on { background: var(--warn); }
-  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
-  .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .segbtn { font-size: 1.1rem; font-weight: 700; padding: 12px; }
-  .seg3 { grid-template-columns: 1fr 1fr 1fr; }
-  .seg3 .segbtn { font-size: 1rem; padding: 10px 6px; }
-  .segbtn.on, .segbtn.on:disabled { background: var(--accent, #2f6feb); border-color: var(--accent, #2f6feb); color: #fff; opacity: 1; }
-  .power .est { color: var(--muted); font-size: .9rem; min-height: 1.2em; margin-top: 2px; }
-  .roList { display: grid; gap: 4px; margin-top: 10px; font-size: .9rem; }
-  .roList div { display: flex; justify-content: space-between; gap: 8px; border-top: 1px dashed var(--line, #444); padding-top: 4px; }
-  .chip { display: inline-flex; align-items: center; border: 1px solid #3a4047; border-radius: 999px; overflow: hidden; }
-  .chip button { border: none; border-radius: 0; padding: 9px 14px; font-variant-numeric: tabular-nums; }
-  .chip button.x { padding: 9px 10px; color: var(--muted); border-left: 1px solid #3a4047; }
-  .chip.current { border-color: var(--accent); }
-  .banner { padding: 10px 12px; border-radius: 10px; border: 1px solid; }
-  .banner.warn { border-color: var(--warn); color: var(--warn); }
-  .banner.bad { border-color: var(--bad); color: var(--bad); }
-  .banner.ok { border-color: var(--ok); color: var(--ok); }
-  .hidden { display: none !important; }
-  #confirmBox { border-color: var(--warn); }
-  .mono { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: .82rem; word-break: break-all; }
-  .hexbox { background: #0e1012; border: 1px solid var(--line); border-radius: 8px; padding: 8px; margin: 8px 0; white-space: pre-wrap; }
-  .digits { font-size: 2.2rem; letter-spacing: .4em; font-variant-numeric: tabular-nums; margin: 6px 0 10px; }
-  #log { max-height: 360px; overflow: auto; background: #0e1012; border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
-  #log div { padding: 2px 0; border-bottom: 1px dashed #22262a; }
-  .tx { color: #8cc4ff; } .rx { color: #9be3b4; } .blk { color: var(--bad); } .inf { color: var(--muted); } .wrn { color: var(--warn); }
-  #btnFind.playing { border-color: var(--warn); color: var(--warn); }
+  html, body { margin:0; height:100%; overflow:hidden; overscroll-behavior:none; }
+  body { display:flex; flex-direction:column; height:100dvh; background:var(--bg); color:var(--text); line-height:1.35;
+         -webkit-tap-highlight-color:transparent; padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+  body[data-m="02"] { --acc:#ff9f43; } body[data-m="01"] { --acc:#5cb8ff; } body[data-m="0a"] { --acc:#4fe0b6; }
+  body[data-m="08"] { --acc:#c3a6ff; } body[data-m="09"] { --acc:#ffd65c; } body[data-m="0b"] { --acc:#b8c0c8; }
+  body[data-conn="off"], body[data-conn="connecting"] { --acc:#8a939e; }
+  button { font:inherit; color:inherit; cursor:pointer; touch-action:manipulation; }
+  button:disabled { cursor:not-allowed; }
+  :focus-visible { outline:3px solid #fff; outline-offset:2px; }
+  .hidden { display:none !important; }
+
+  /* ---------- topo ---------- */
+  .top { display:flex; align-items:center; gap:6px; padding:6px 8px 0 12px; min-height:56px; }
+  #connState { display:inline-flex; align-items:center; gap:8px; min-height:48px; padding:0 14px; border-radius:24px; background:var(--panel); border:1px solid var(--line); font-weight:600; }
+  #connState::before { content:""; width:10px; height:10px; border-radius:50%; background:#8a939e; }
+  body[data-conn="on"] #connState::before { background:#40d98a; }
+  body[data-conn="connecting"] #connState::before { background:var(--warn); animation:pulse 1s ease-in-out infinite; }
+  body[data-locked="1"] #connState { border-color:var(--bad); }
+  body[data-locked="1"] #connState::before { background:var(--bad); }
+  @keyframes pulse { 50% { opacity:.35; } }
+  .testpill { font-size:.72rem; font-weight:800; letter-spacing:.06em; color:var(--warn); border:1px solid var(--warn); border-radius:12px; padding:2px 7px; }
+  .icons { margin-left:auto; display:flex; }
+  .ico { width:48px; height:48px; border:0; background:none; color:#d0d7de; display:grid; place-items:center; border-radius:24px; }
+  .ico svg { width:24px; height:24px; }
+  .ico[aria-pressed="true"] { color:var(--warn); background:var(--panel); }
+  .ico:disabled { color:#5b636d; }
+  .info { display:flex; align-items:center; gap:14px; padding:2px 14px 4px; color:#d0d7de; font-size:.9rem; min-height:26px; font-variant-numeric:tabular-nums; }
+  .info .ver { margin-left:auto; color:#8f99a4; font-size:.72rem; }
+  .bat { display:inline-flex; align-items:center; gap:6px; }
+  .bat .n { color:#9aa4af; font-size:.8rem; }
+  .bars { display:inline-flex; gap:2px; padding:2px; border:1.5px solid #b9c1ca; border-radius:3px; position:relative; }
+  .bars::after { content:""; position:absolute; right:-4px; top:4px; width:2px; height:5px; background:#b9c1ca; border-radius:0 1px 1px 0; }
+  .bars span { width:4px; height:9px; background:#2b323c; border-radius:1px; }
+  .bars span.on { background:#e9edf1; }
+  .bars.low { border-color:var(--bad); } .bars.low span.on { background:var(--bad); }
+  .bars.low + .n::after { content:" fraca"; color:var(--bad); font-weight:700; }
+
+  /* ---------- avisos e mensagens ---------- */
+  #alerts { display:flex; flex-direction:column; gap:6px; padding:0 12px; }
+  .alert { display:flex; gap:10px; align-items:flex-start; padding:8px 12px; border-radius:10px; line-height:1.3; font-size:.9rem; background:var(--panel); border:1px solid var(--line); }
+  .alert .ai { flex:none; font-size:1.05em; line-height:1.25; }
+  .alert.block { background:#3d0f15; border:2px solid var(--bad); color:#fff; }
+  .alert.warn { border-left:6px solid var(--warn); }
+  .alert.info { border-left:6px solid var(--acc); }
+  #msg { min-height:26px; text-align:center; font-size:.95rem; padding:2px 12px; }
+  #msg.ok { color:var(--ok); } #msg.bad { color:var(--bad); font-weight:700; } #msg.warn { color:var(--warn); }
+
+  /* ---------- mostrador ---------- */
+  .center { flex:1 1 auto; min-height:0; display:flex; align-items:center; justify-content:center; padding:0 8px; touch-action:none; overscroll-behavior:none; }
+  .dial { height:100%; max-height:min(94vw, 380px); aspect-ratio:1; position:relative; container-type:size; min-height:180px;
+          touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; }
+  .dial svg, .dial svg * { touch-action:none; }
+  .dial svg { position:absolute; inset:0; width:100%; height:100%; overflow:visible; }
+  .track { stroke:#262d37; }
+  .prog { stroke:var(--acc); transition:stroke-dashoffset .3s ease; }
+  body.dragging .prog { transition:none; }
+  body[data-locked="1"] .prog { stroke:#6b7480; }
+  body:not([data-conn="on"]) .prog { display:none; }
+  .lim { fill:var(--muted); font:600 9px system-ui, sans-serif; }
+  #knobG { transition:transform .3s ease; }
+  body.dragging #knobG { transition:none; }
+  #knob { fill:var(--acc); stroke:var(--bg); stroke-width:3; transform-box:fill-box; transform-origin:center; transition:transform .15s ease; }
+  body.dragging #knob { transform:scale(1.5); }
+  #knobHit { fill:transparent; cursor:grab; touch-action:none; }
+  body.dragging #knobHit { cursor:grabbing; }
+  #knobHit:focus { outline:none; }
+  #knobRing { fill:none; stroke:#fff; stroke-width:2; opacity:0; }
+  #knobHit:focus-visible + #knobRing { opacity:1; }
+  .read { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; pointer-events:none; padding-top:4cqh; }
+  #mMode { font-weight:800; letter-spacing:.14em; color:var(--acc); font-size:max(13px, 5cqw); text-transform:uppercase; }
+  .valrow { display:flex; align-items:baseline; justify-content:center; gap:1cqw; white-space:nowrap; }
+  #mValue { font-size:29cqw; font-weight:700; font-variant-numeric:tabular-nums; line-height:1; letter-spacing:-.02em; transition:opacity .2s; }
+  #mUnit { font-size:max(16px, 8cqw); font-weight:600; color:#d0d7de; }
+  body[data-pending="1"] #mValue { opacity:.5; }
+  body.dragging #mValue { opacity:1; color:var(--acc); }
+  #mSub { font-size:max(14px, 5.2cqw); color:#d0d7de; min-height:1.3em; font-variant-numeric:tabular-nums; }
+  #mHint { font-size:max(13px, 4.4cqw); color:var(--acc); min-height:1.3em; text-align:center; padding:0 12cqw; }
+  .flash #mValue { animation:pop .45s ease; }
+  @keyframes pop { 40% { transform:scale(1.05); } }
+  #btnConnect { pointer-events:auto; min-height:64px; min-width:58cqw; padding:0 22px; border-radius:32px; border:0; background:#ff9f43; color:var(--bg); font-weight:800; font-size:max(18px, 6.5cqw); margin-top:3cqh; }
+  #btnConnect:disabled { background:#39424e; color:#d0d7de; }
+  body:not([data-conn="on"]) .valrow { display:none; }
+
+  /* ---------- em baixo ---------- */
+  .bottom { padding:4px 12px 12px; display:flex; flex-direction:column; gap:10px; }
+  #presetRow { display:flex; gap:8px; min-height:48px; overflow-x:auto; scrollbar-width:none; align-items:center; }
+  #presetRow::-webkit-scrollbar { display:none; }
+  #presetRow button { flex:1 0 auto; min-width:56px; min-height:48px; padding:0 10px; border-radius:24px; background:var(--panel); border:1px solid var(--line); font-weight:700; font-variant-numeric:tabular-nums; }
+  #presetRow button[aria-pressed="true"] { border-color:var(--acc); color:var(--acc); box-shadow:inset 0 0 0 1px var(--acc); }
+  #presetRow button:disabled { opacity:.45; }
+  #presetRow .none { color:var(--muted); font-size:.85rem; margin:auto; }
+  body:not([data-m="02"]) #presetRow, body:not([data-conn="on"]) #presetRow { visibility:hidden; }
+  .pm { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  .pm button { min-height:76px; border-radius:20px; background:var(--panel); border:1px solid var(--line); font-size:2.6rem; line-height:1; color:#fff; user-select:none; -webkit-user-select:none; touch-action:none; }
+  .pm button.held { background:#262d37; border-color:var(--acc); }
+  .pm button:disabled { opacity:.35; }
+  #modes { display:grid; grid-template-columns:repeat(5, 1fr); gap:6px; }
+  #modes button { min-height:52px; padding:0 2px; border-radius:12px; background:var(--panel); border:1px solid var(--line); border-top:4px solid var(--c); font-weight:800; font-size:.85rem; }
+  #btnMode02 { --c:#ff9f43; } #btnMode01 { --c:#5cb8ff; } #btnMode0a { --c:#4fe0b6; } #btnMode08 { --c:#c3a6ff; } #btnMode09 { --c:#ffd65c; }
+  #modes button[aria-pressed="true"] { background:var(--c); color:var(--bg); border-color:var(--c); opacity:1; }
+  #modes button:disabled:not([aria-pressed="true"]) { opacity:.45; }
+
+  /* ---------- janelas: confirmação, verificação e Avançado ---------- */
+  .modal { position:fixed; inset:0; z-index:20; background:#000b; display:flex; align-items:center; justify-content:center; padding:16px; }
+  .modal > div { width:100%; max-width:480px; background:#1d222a; border:2px solid var(--warn); border-radius:16px; padding:16px; max-height:90dvh; overflow:auto; }
+  .modal h2 { margin:0 0 8px; font-size:1.05rem; }
+  .modal .row { display:grid; gap:8px; margin-top:12px; }
+  .modal button { min-height:52px; border-radius:12px; border:1px solid var(--line); background:var(--panel); font-weight:700; }
+  .modal button.primary { background:#ff9f43; border-color:#ff9f43; color:var(--bg); }
+  .modal button.danger { border-color:var(--bad); color:var(--bad); }
+  .sheet { position:fixed; inset:0; z-index:10; background:var(--bg); overflow:auto; overscroll-behavior:contain; padding:0 12px 24px; }
+  .sheetHead { position:sticky; top:0; z-index:1; background:var(--bg); display:flex; align-items:center; justify-content:space-between; padding:8px 0; }
+  .sheetHead b { font-size:1.1rem; }
+  .sheetHead button { min-width:48px; min-height:48px; background:none; border:0; font-size:1.3rem; }
+  .sheet { display:grid; gap:12px; align-content:start; }
+  .sheet section { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:14px; }
+  .sheet h2, .modal h3 { font-size:.8rem; margin:0 0 10px; color:var(--muted); font-weight:600; text-transform:uppercase; letter-spacing:.05em; }
+  .sheet button { background:#2a2f35; border:1px solid #4a525c; border-radius:10px; padding:9px 13px; min-height:44px; }
+  .sheet button:disabled { opacity:.4; }
+  .sheet input[type=number] { font:inherit; width:6em; padding:9px; border-radius:10px; border:1px solid #4a525c; background:#0b0d10; color:var(--text); }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  .muted { color:var(--muted); font-size:.86rem; }
+  .grid4 { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .metric { background:#13171d; border:1px solid var(--line); border-radius:10px; padding:10px; }
+  .metric .label { font-size:.76rem; color:var(--muted); }
+  .metric .value { font-size:1.2rem; font-variant-numeric:tabular-nums; margin-top:2px; }
+  .chips { display:flex; flex-wrap:wrap; gap:8px; }
+  .chip { display:inline-flex; align-items:center; border:1px solid #4a525c; border-radius:999px; overflow:hidden; }
+  .chip button { border:none; border-radius:0; padding:9px 14px; font-variant-numeric:tabular-nums; }
+  .chip button.x { padding:9px 12px; color:var(--muted); border-left:1px solid #4a525c; }
+  .chip.current { border-color:#ff9f43; }
+  .roList { display:grid; gap:4px; margin-top:10px; font-size:.9rem; }
+  .roList div { display:flex; justify-content:space-between; gap:8px; border-top:1px dashed var(--line); padding-top:4px; }
+  .modelog { display:grid; gap:8px; margin-top:10px; }
+  .modelog .entry { background:#13171d; border:1px solid var(--line); border-radius:10px; padding:8px 10px; display:grid; gap:6px; }
+  .modelog .entry .top { display:flex; flex-wrap:wrap; gap:4px 12px; font-size:.86rem; min-height:0; padding:0; }
+  .modelog .entry input { font:inherit; padding:7px 9px; border-radius:8px; border:1px solid #4a525c; background:#0b0d10; color:var(--text); width:100%; }
+  .mono { font-family:ui-monospace, "Cascadia Mono", Consolas, monospace; font-size:.82rem; word-break:break-all; }
+  .hexbox { background:#0b0d10; border:1px solid var(--line); border-radius:8px; padding:8px; margin:8px 0; white-space:pre-wrap; }
+  .digits { font-size:2.2rem; letter-spacing:.4em; font-variant-numeric:tabular-nums; margin:6px 0 10px; }
+  #log { max-height:360px; overflow:auto; background:#0b0d10; border:1px solid var(--line); border-radius:8px; padding:8px; }
+  #log div { padding:2px 0; border-bottom:1px dashed #22262a; }
+  .tx { color:#8cc4ff; } .rx { color:#9be3b4; } .blk { color:var(--bad); } .inf { color:var(--muted); } .wrn { color:var(--warn); }
+  @media (prefers-reduced-motion: reduce) { * { animation:none !important; transition:none !important; } }
 </style>
 </head>
-<body>
-<main>
-  <header>
-    <h1>Mod BLE</h1>
-    <div class="row">
-      <span id="connState" class="pill pill-off">desligado</span>
-      <button id="btnConnect" class="primary">Ligar</button>
-      <button id="btnDisconnect" class="hidden">Desligar</button>
+<body data-conn="off">
+<header class="top">
+  <button id="connState" type="button">Desligado</button>
+  <span id="testPill" class="testpill hidden" title="Modo de testes: cada envio mostra a trama e pede confirmação">TESTES</span>
+  <div class="icons">
+    <button id="btnFind" class="ico" type="button" aria-pressed="false" aria-label="Encontrar o mod (tocar som)" title="Encontrar o mod" disabled>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg>
+    </button>
+    <button id="btnAdv" class="ico" type="button" aria-expanded="false" aria-label="Avançado" title="Avançado">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+    </button>
+  </div>
+</header>
+<div class="info">
+  <span class="bat" role="img" id="bat1" aria-label="Bateria 1: sem leitura"><span class="bars" id="bars1" aria-hidden="true"></span><span class="n">1</span></span>
+  <span class="bat" role="img" id="bat2" aria-label="Bateria 2: sem leitura"><span class="bars" id="bars2" aria-hidden="true"></span><span class="n">2</span></span>
+  <span id="ohmTop" style="margin-left:auto" title="Resistência">— Ω</span>
+</div>
+<div id="alerts">
+  <div id="noBt" class="alert block hidden" role="alert"><span class="ai" aria-hidden="true">⛔</span><span><b>Sem Web Bluetooth.</b> Usa o Chrome (Android ou PC), numa página https:// ou localhost.</span></div>
+  <div id="lockBanner" class="alert block hidden" role="alert"></div>
+  <div id="estWarn" class="alert warn hidden" role="alert"></div>
+  <div id="atomWarn" class="alert warn hidden" role="status"><span class="ai" aria-hidden="true">⚠</span><span><b>Sem atomizador.</b> O mod não lê resistência.</span></div>
+  <div id="batWarn" class="alert warn hidden" role="status"><span class="ai" aria-hidden="true">🔋</span><span><b>Bateria fraca.</b> Carrega o mod.</span></div>
+  <div id="tcWarn" class="alert info hidden" role="note"><span class="ai" aria-hidden="true">ℹ</span><span><b>TC.</b> Usa o modo do metal da tua coil. Kanthal não funciona em TC.</span></div>
+  <div id="bpNote" class="alert info hidden" role="note"><span class="ai" aria-hidden="true">ℹ</span><span><b>Bypass.</b> Só leitura.</span></div>
+</div>
+<div id="msg" role="status" aria-live="polite"></div>
+
+<div class="center">
+  <div class="dial" id="dial">
+    <svg id="svg" viewBox="0 0 200 200">
+      <path class="track" d="M 40.6 159.4 A 84 84 0 1 1 159.4 159.4" fill="none" stroke-width="12" stroke-linecap="round"/>
+      <path class="prog" id="prog" d="M 40.6 159.4 A 84 84 0 1 1 159.4 159.4" fill="none" stroke-width="12" stroke-linecap="round" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100"/>
+      <text class="lim" id="lmin" x="40" y="182" text-anchor="middle"></text>
+      <text class="lim" id="lmax" x="160" y="182" text-anchor="middle"></text>
+      <g id="knobG" style="display:none">
+        <circle id="knob" r="10" cx="0" cy="0"/>
+        <circle id="knobHit" r="16" cx="0" cy="0" role="slider" tabindex="0" aria-label="Valor"/>
+        <circle id="knobRing" r="16" cx="0" cy="0"/>
+      </g>
+    </svg>
+    <div class="read" aria-live="polite">
+      <div id="mMode">Desligado</div>
+      <div class="valrow"><span id="mValue">—</span><span id="mUnit"></span></div>
+      <div id="mSub"></div>
+      <div id="mHint"></div>
+      <button id="btnConnect" type="button">Ligar</button>
     </div>
-  </header>
+  </div>
+</div>
 
-  <div id="noBt" class="banner bad hidden">Este browser não tem Web Bluetooth. Use o Chrome (Android ou PC), numa página https:// ou localhost.</div>
-  <div id="lockBanner" class="banner bad hidden"></div>
+<footer class="bottom">
+  <div id="presetRow" role="group" aria-label="Predefinições de watts"></div>
+  <div class="pm">
+    <button id="btnMinus" type="button" disabled aria-label="Menos">−</button>
+    <button id="btnPlus" type="button" disabled aria-label="Mais">+</button>
+  </div>
+  <div id="modes" role="group" aria-label="Modo">
+    <button id="btnMode02" type="button" aria-pressed="false" aria-label="WATTS" disabled>WATTS</button>
+    <button id="btnMode01" type="button" aria-pressed="false" aria-label="Volt" disabled>VOLT</button>
+    <button id="btnMode0a" type="button" aria-pressed="false" aria-label="TC SS" disabled>SS</button>
+    <button id="btnMode08" type="button" aria-pressed="false" aria-label="TC Ni" disabled>Ni</button>
+    <button id="btnMode09" type="button" aria-pressed="false" aria-label="TC Ti" disabled>Ti</button>
+  </div>
+</footer>
 
-  <nav class="tabs" role="tablist">
-    <button role="tab" id="tabDaily" aria-selected="true">Uso diário</button>
-    <button role="tab" id="tabAdv" aria-selected="false">Avançado</button>
-  </nav>
+<!-- Janelas que têm de aparecer por cima de tudo -->
+<div id="verifyBox" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="verifyTitle"><div>
+  <h2 id="verifyTitle">Verificação pedida pelo mod</h2>
+  <p>O mod enviou este código. Confirma que é <b>igual</b> ao que aparece no ecrã do mod.</p>
+  <div id="verifyDigits" class="digits">----</div>
+  <div class="row">
+    <button id="btnVerifyOk" class="primary">É igual — enviar F600000000000000</button>
+    <button id="btnVerifyNo" class="danger">Não é igual — enviar F6000000000000FF</button>
+  </div>
+</div></div>
 
-  <!-- Avisos que têm de aparecer em qualquer separador -->
-  <section id="verifyBox" class="hidden">
-    <h2>Verificação pedida pelo mod</h2>
-    <p>O mod enviou este código. Confirme que é <b>igual</b> ao que aparece no ecrã do mod.</p>
-    <div id="verifyDigits" class="digits">----</div>
-    <div class="row">
-      <button id="btnVerifyOk" class="primary">É igual — enviar F600000000000000</button>
-      <button id="btnVerifyNo" class="danger">Não é igual — enviar F6000000000000FF</button>
+<div id="confirmBox" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="confirmTitle"><div>
+  <h2 id="confirmTitle">Confirmar (modo de testes)</h2>
+  <div id="confirmText"></div>
+  <div id="confirmHex" class="mono hexbox"></div>
+  <div class="row">
+    <button id="btnConfirmYes" class="primary">Enviar</button>
+    <button id="btnConfirmNo">Cancelar</button>
+  </div>
+</div></div>
+
+<!-- ===================== AVANÇADO ===================== -->
+<div id="paneAdv" class="sheet hidden" role="dialog" aria-label="Avançado">
+  <div class="sheetHead"><b>Avançado</b><button id="btnAdvClose" type="button" aria-label="Fechar o Avançado">✕</button></div>
+
+  <section>
+    <h2>Estado do mod</h2>
+    <div class="grid4">
+      <div class="metric"><div class="label">Resistência</div><div class="value" id="mRes">—</div></div>
+      <div class="metric"><div class="label">Puffs</div><div class="value" id="mPuffs">—</div></div>
+      <div class="metric"><div class="label">Bateria 1</div><div class="value" id="mBat1">—</div></div>
+      <div class="metric"><div class="label">Bateria 2</div><div class="value" id="mBat2">—</div></div>
     </div>
+    <p class="muted" id="tcInfo" style="margin:8px 0 0"></p>
+    <p class="muted" id="modeHint" style="margin:6px 0 0"></p>
+    <details style="margin-top:8px"><summary class="muted">Bypass (só leitura)</summary><div class="roList" id="roModes"></div></details>
   </section>
 
-  <section id="confirmBox" class="hidden">
-    <h2>Confirmar</h2>
-    <div id="confirmText"></div>
-    <div id="confirmHex" class="mono hexbox"></div>
-    <div class="row">
-      <button id="btnConfirmYes" class="primary">Enviar</button>
-      <button id="btnConfirmNo">Cancelar</button>
+  <section>
+    <h2>Predefinições</h2>
+    <div class="chips" id="presetList"></div>
+    <p class="muted" id="presetEmpty" style="margin:0">Ainda não há predefinições. Use “Guardar atual”.</p>
+    <div class="row" style="margin-top:12px">
+      <button id="btnSavePreset" disabled>Guardar atual</button>
+      <input type="number" id="inWatts" min="5" max="188" step="1" placeholder="W" aria-label="Outro valor em watts">
+      <button id="btnSetWatts" disabled>Ir para…</button>
     </div>
+    <p class="muted" style="margin:8px 0 0">Limites de 5 a 188 W, só inteiros. As predefinições ficam guardadas só neste telemóvel e aparecem por baixo do arco em WATTS. Cada valor vai num só envio e depois é lido de volta do mod.</p>
   </section>
 
-  <!-- ===================== USO DIÁRIO ===================== -->
-  <div id="paneDaily" style="display:grid; gap:12px">
-    <section id="modeTop">
-      <div class="seg" role="group" aria-label="Modo">
-        <button id="btnMode02" class="segbtn" aria-pressed="false" disabled>WATTS</button>
-        <button id="btnMode01" class="segbtn" aria-pressed="false" disabled>Volt</button>
-      </div>
-      <div class="seg seg3" role="group" aria-label="Modos TC" style="margin-top:8px">
-        <button id="btnMode0a" class="segbtn" aria-pressed="false" disabled>TC SS</button>
-        <button id="btnMode08" class="segbtn" aria-pressed="false" disabled>TC Ni</button>
-        <button id="btnMode09" class="segbtn" aria-pressed="false" disabled>TC Ti</button>
-      </div>
-      <div class="muted" id="modeHint" style="font-size:.85rem; margin-top:6px"></div>
-      <div id="modeMsg" class="banner hidden" style="margin-top:8px; text-align:left"></div>
-      <div id="tcWarn" class="banner warn hidden" role="note" style="margin-top:8px; text-align:left">Usa o modo do metal da tua coil. Kanthal não funciona em TC.</div>
-      <details style="margin-top:8px"><summary class="muted">Bypass (só leitura)</summary><div class="roList" id="roModes"></div></details>
-    </section>
+  <section>
+    <h2>Modo de testes</h2>
+    <label><input type="checkbox" id="chkTest"> Modo de testes</label>
+    <p class="muted" style="margin:6px 0 0">Ligado: cada envio (arco, −/+, predefinições e modos) mostra a trama e pede confirmação. Desligado: envia logo. Em ambos os casos o valor é lido de volta do mod; se for diferente, nada mais é enviado até voltar a ligar.</p>
+  </section>
 
-    <section class="power">
-      <div class="mode" id="mMode">Sem ligação</div>
-      <div class="dial">
-        <button class="step" id="btnMinus" disabled aria-label="Menos 1 watt">−1</button>
-        <div class="big" id="mValue">—</div>
-        <button class="step" id="btnPlus" disabled aria-label="Mais 1 watt">+1</button>
-      </div>
-      <div class="wanted" id="mWanted" aria-live="polite"></div>
-      <div class="est" id="mEst"></div>
-      <div class="est" id="tcInfo"></div>
-      <div id="estWarn" class="banner bad hidden" role="alert" style="margin-top:6px; font-weight:700"></div>
-      <div class="slider">
-        <input type="range" id="slWatts" min="5" max="188" step="1" value="5" disabled aria-label="Potência em watts">
-        <span id="slLabel">—</span>
-      </div>
-      <div style="margin-top:8px"><span id="testPill" class="pill testpill hidden">modo de testes: confirma cada envio</span></div>
-      <div id="powerMsg" class="banner hidden" style="margin-top:10px; text-align:left"></div>
-    </section>
+  <section>
+    <h2>Registo de modos</h2>
+    <p class="muted" style="margin:0 0 8px">Só escuta: esta secção não envia nada ao mod. Mude o modo <b>no próprio mod</b>; cada notificação <span class="mono">07 00 00 MM</span> recebida fica registada aqui. Escreva em cada uma o nome que aparece no ecrã do mod.</p>
+    <div class="row">
+      <button id="btnModeCopy">Copiar registo</button>
+      <button id="btnModeClear">Limpar</button>
+      <span class="muted" id="modeCount">0 entradas</span>
+    </div>
+    <div id="modeLog" class="modelog"></div>
+  </section>
 
-    <section>
-      <div class="grid4">
-        <div class="metric"><div class="label">Resistência</div><div class="value" id="mRes">—</div></div>
-        <div class="metric"><div class="label">Puffs</div><div class="value" id="mPuffs">—</div></div>
-        <div class="metric"><div class="label">Bateria 1</div><div class="value" id="mBat1">—</div><div class="bars" id="bars1"></div></div>
-        <div class="metric"><div class="label">Bateria 2</div><div class="value" id="mBat2">—</div><div class="bars" id="bars2"></div></div>
-      </div>
-    </section>
+  <section>
+    <h2>Ligação</h2>
+    <label class="muted"><input type="checkbox" id="chkAll"> Mostrar todos os equipamentos BLE ao ligar</label>
+    <p class="muted" id="devName" style="margin:8px 0 0"></p>
+    <p class="muted" id="lastFrameInfo" style="margin:4px 0 8px"></p>
+    <button id="btnDisconnect" class="hidden">Desligar</button>
+  </section>
 
-    <section>
-      <h2>Predefinições</h2>
-      <div class="chips" id="presetList"></div>
-      <p class="muted" id="presetEmpty" style="margin:0">Ainda não há predefinições. Use “Guardar atual”.</p>
-      <div class="row" style="margin-top:12px">
-        <button id="btnSavePreset" disabled>Guardar atual</button>
-        <input type="number" id="inWatts" min="5" max="188" step="1" placeholder="W" aria-label="Outro valor em watts">
-        <button id="btnSetWatts" disabled>Ir para…</button>
-      </div>
-      <p class="muted" style="margin:8px 0 0">Limites de 5 a 188 W, só inteiros. As predefinições ficam guardadas só neste telemóvel. Cada valor vai num só envio e depois é lido de volta do mod.</p>
-    </section>
+  <section>
+    <h2>Leituras</h2>
+    <div class="row">
+      <button id="btnRefresh" disabled>Atualizar (02000000 + 36000027)</button>
+      <button id="btnReadActive" disabled>Ler modo ativo (0200001X)</button>
+    </div>
+    <details style="margin-top:12px">
+      <summary class="muted">Ler parâmetros de outro modo</summary>
+      <p class="muted">A app original só pedia os parâmetros do modo <b>ativo</b>. A página trata estas respostas como leituras (não mudam o modo ativo no ecrã). Ao ligar, lê WATTS, Volt e TC e verifica com 02000000, antes e depois, que o modo do mod não mudou. O modo ativo vem só de 02000000 (03) e das notificações 07; o 37 não é usado.</p>
+      <div class="row" id="advReads"></div>
+    </details>
+  </section>
 
-    <section>
-      <h2>Encontrar o mod</h2>
-      <div class="row">
-        <button id="btnFind" disabled>Tocar som</button>
-        <span class="muted" id="findInfo">Envia 30000000; “Parar” envia 300000ff.</span>
-      </div>
-    </section>
-  </div>
+  <section>
+    <h2>Mudança de modo — tramas</h2>
+    <p class="muted" style="margin:0 0 6px">Feitas com o último estado que o mod enviou desse modo nesta ligação. TC copia os bytes 4–8 sem os alterar (temperatura, limite de watts e bytes 7–8, que se supõe serem o TCR) e compara-os depois do envio. Bypass nunca é enviado.</p>
+    <div id="modeFrames" class="mono hexbox" style="white-space:pre-wrap">—</div>
+    <h2 style="margin-top:14px">Leituras ao ligar</h2>
+    <div id="initInfo" class="mono hexbox" style="white-space:pre-wrap">—</div>
+  </section>
 
-  <!-- ===================== AVANÇADO ===================== -->
-  <div id="paneAdv" class="hidden" style="display:grid; gap:12px">
-    <section>
-      <h2>Modo de testes</h2>
-      <label><input type="checkbox" id="chkTest"> Modo de testes</label>
-      <p class="muted" style="margin:6px 0 0">Ligado: cada mudança de watts mostra a trama e pede confirmação. Desligado: −1/+1, barra, campo e predefinições enviam logo. Em ambos os casos o valor é lido de volta do mod; se for diferente, nada mais é enviado até voltar a ligar.</p>
-    </section>
+  <section>
+    <h2>Próxima trama</h2>
+    <div id="nextHex" class="mono hexbox">—</div>
+  </section>
 
-    <section>
-      <h2>Registo de modos</h2>
-      <p class="muted" style="margin:0 0 8px">Só escuta: esta secção não envia nada ao mod. Mude o modo <b>no próprio mod</b>; cada notificação <span class="mono">07 00 00 MM</span> recebida fica registada aqui. Escreva em cada uma o nome que aparece no ecrã do mod.</p>
-      <div class="row">
-        <button id="btnModeCopy">Copiar registo</button>
-        <button id="btnModeClear">Limpar</button>
-        <span class="muted" id="modeCount">0 entradas</span>
-      </div>
-      <div id="modeLog" class="modelog"></div>
-    </section>
+  <section>
+    <h2>Log (hex)</h2>
+    <div class="row" style="margin-bottom:8px">
+      <button id="btnCopy">Copiar log</button>
+      <button id="btnClear">Limpar</button>
+      <button id="btnTests">Executar autotestes</button>
+    </div>
+    <div id="log" class="mono"></div>
+  </section>
 
-    <section>
-      <h2>Ligação</h2>
-      <label class="muted"><input type="checkbox" id="chkAll"> Mostrar todos os equipamentos BLE ao ligar</label>
-      <p class="muted" id="devName" style="margin:8px 0 0"></p>
-      <p class="muted" id="lastFrameInfo" style="margin:4px 0 0"></p>
-    </section>
-
-    <section>
-      <h2>Leituras</h2>
-      <div class="row">
-        <button id="btnRefresh" disabled>Atualizar (02000000 + 36000027)</button>
-        <button id="btnReadActive" disabled>Ler modo ativo (0200001X)</button>
-      </div>
-      <details style="margin-top:12px">
-        <summary class="muted">Ler parâmetros de outro modo</summary>
-        <p class="muted">A app original só pedia os parâmetros do modo <b>ativo</b>. A página trata estas respostas como leituras (não mudam o modo ativo no ecrã). Ao ligar, lê WATTS, Volt e TC e verifica com 02000000, antes e depois, que o modo do mod não mudou. O modo ativo vem só de 02000000 (03) e das notificações 07; o 37 não é usado.</p>
-        <div class="row" id="advReads"></div>
-      </details>
-    </section>
-
-    <section>
-      <h2>Mudança de modo — tramas</h2>
-      <p class="muted" style="margin:0 0 6px">Feitas com o último estado que o mod enviou desse modo nesta ligação. TC copia os bytes 4–8 sem os alterar (temperatura, limite de watts e bytes 7–8, que se supõe serem o TCR) e compara-os depois do envio. Bypass nunca é enviado.</p>
-      <div id="modeFrames" class="mono hexbox" style="white-space:pre-wrap">—</div>
-      <h2 style="margin-top:14px">Leituras ao ligar</h2>
-      <div id="initInfo" class="mono hexbox" style="white-space:pre-wrap">—</div>
-    </section>
-
-    <section>
-      <h2>Próxima trama</h2>
-      <div id="nextHex" class="mono hexbox">—</div>
-    </section>
-
-    <section>
-      <h2>Log (hex)</h2>
-      <div class="row" style="margin-bottom:8px">
-        <button id="btnCopy">Copiar log</button>
-        <button id="btnClear">Limpar</button>
-        <button id="btnTests">Executar autotestes</button>
-      </div>
-      <div id="log" class="mono"></div>
-    </section>
-
-    <section>
-      <h2>App</h2>
-      <p class="muted" style="margin:0 0 4px; font-size:.8rem">Versão <span id="appVer">1.1.1</span></p>
-      <p class="muted" id="pwaInfo" style="margin:0 0 8px">—</p>
-      <button id="btnInstall" class="hidden">Instalar no telemóvel</button>
-    </section>
-  </div>
-</main>
+  <section>
+    <h2>App</h2>
+    <p class="muted" style="margin:0 0 4px; font-size:.8rem">Versão <span id="appVer"></span></p>
+    <p class="muted" id="pwaInfo" style="margin:0 0 8px">—</p>
+    <button id="btnInstall" class="hidden">Instalar no telemóvel</button>
+  </section>
+</div>
 
 <!-- ===================== NÚCLEO DO PROTOCOLO (sem DOM; testável) ===================== -->
 <script id="core">
@@ -639,7 +719,6 @@ function runSelfTests() {
 if (typeof module !== "undefined") module.exports = { Core, runSelfTests };
 </script>
 
-<!-- ===================== INTERFACE / BLUETOOTH ===================== -->
 <script>
 "use strict";
 (() => {
@@ -660,20 +739,20 @@ if (typeof module !== "undefined") module.exports = { Core, runSelfTests };
     activeConfirmed: false, // já houve resposta 03 a 02000000 nesta ligação (sem ela, os controlos de valor ficam inativos)
     ackCount: 0,            // tramas 05 (o mod recebeu um 04)
     tcWarnedFor: null,      // modo TC para o qual o aviso já foi registado no log
+    connecting: false,      // só para o ecrã ("A ligar…")
     expect: null,           // pedido à espera de resposta: { active } ou { param }, resolve, timer
     askChain: Promise.resolve(),
     sendChain: Promise.resolve(),
   };
 
-  // ---------- Separadores ----------
+  // ---------- Avançado (ecrã por cima do principal) ----------
   function showTab(adv) {
-    $("tabDaily").setAttribute("aria-selected", String(!adv));
-    $("tabAdv").setAttribute("aria-selected", String(adv));
-    $("paneDaily").classList.toggle("hidden", adv);
     $("paneAdv").classList.toggle("hidden", !adv);
+    $("btnAdv").setAttribute("aria-expanded", String(adv));
+    if (adv) $("paneAdv").scrollTop = 0;
   }
-  $("tabDaily").onclick = () => showTab(false);
-  $("tabAdv").onclick = () => showTab(true);
+  $("btnAdv").onclick = () => showTab(true);
+  $("btnAdvClose").onclick = () => showTab(false);
 
   // ---------- Log ----------
   const logLines = [];
@@ -693,12 +772,14 @@ if (typeof module !== "undefined") module.exports = { Core, runSelfTests };
     $("confirmText").textContent = text;
     $("confirmHex").textContent = frames.map(f => C.toHex(f)).join("\n");
     $("confirmBox").classList.remove("hidden");
-    $("confirmBox").scrollIntoView({ behavior: "smooth", block: "center" });
-    return new Promise(res => { confirmResolve = res; });
+    const p = new Promise(res => { confirmResolve = res; });
+    renderDial();
+    return p;
   }
   function closeConfirm(answer) {
     $("confirmBox").classList.add("hidden");
     if (confirmResolve) { const r = confirmResolve; confirmResolve = null; r(answer); }
+    renderDial();
   }
   $("btnConfirmYes").onclick = () => closeConfirm(true);
   $("btnConfirmNo").onclick = () => closeConfirm(false);
@@ -733,27 +814,40 @@ if (typeof module !== "undefined") module.exports = { Core, runSelfTests };
   // ---------- Bloqueio ----------
   function lock(reason) {
     state.locked = true;
-    $("lockBanner").textContent = `Envios bloqueados: ${reason} Nada mais é enviado até desligar e voltar a ligar.`;
+    cancelDrag("envios bloqueados");
+    $("lockBanner").innerHTML = '<span class="ai" aria-hidden="true">⛔</span><span></span>';
+    $("lockBanner").lastChild.innerHTML = "<b>Bloqueado.</b> ";
+    $("lockBanner").lastChild.append(`Envios bloqueados: ${reason} Nada mais é enviado até desligar e voltar a ligar.`);
     $("lockBanner").classList.remove("hidden");
     log("AVISO", `BLOQUEADO — ${reason}`);
     refreshUi();
   }
   function unlock() { state.locked = false; $("lockBanner").classList.add("hidden"); }
-  function powerMsg(kind, text) { const el = $("powerMsg"); el.className = `banner ${kind}`; el.textContent = text; }
+  // Linha de mensagens: só confirmações e avisos; fica vazia sem eles.
+  let msgTimer = null;
+  function flash(kind, text) {
+    const el = $("msg");
+    if (kind === "bad" && state.locked && text === $("lockBanner").textContent) text = "bloqueado: vê o aviso em cima.";
+    el.className = kind;
+    el.textContent = ({ ok: "✓ ", bad: "⛔ ", warn: "⚠ " }[kind] || "") + text;
+    clearTimeout(msgTimer);
+    msgTimer = setTimeout(() => { el.textContent = ""; el.className = ""; }, { ok: 3500, warn: 6000, bad: 8000 }[kind] || 4000);
+    if (kind === "ok") { try { navigator.vibrate && navigator.vibrate(30); } catch (e) {} const d = $("dial"); d.classList.remove("flash"); void d.offsetWidth; d.classList.add("flash"); }
+  }
+  function clearMsg() { clearTimeout(msgTimer); $("msg").textContent = ""; $("msg").className = ""; }
+  function powerMsg(kind, text) { flash(kind, text); }
 
   // ---------- Estado no ecrã ----------
+  // 6 barras por bateria, sem percentagens (o mod não as envia).
   function renderBars(el, level) {
     el.innerHTML = ""; el.classList.toggle("low", level != null && level <= 1);
-    if (level == null) return;
-    for (let i = 1; i <= 6; i++) { const s = document.createElement("span"); if (i <= level) s.className = "on"; el.appendChild(s); }
+    for (let i = 1; i <= 6; i++) { const s = document.createElement("span"); if (level != null && i <= level) s.className = "on"; el.appendChild(s); }
+    const n = el.id === "bars1" ? 1 : 2;
+    $("bat" + n).setAttribute("aria-label", level == null ? `Bateria ${n}: sem leitura` : `Bateria ${n}: ${level} de 6 barras${level <= 1 ? ", fraca" : ""}`);
   }
   function batText(b) { return b === null ? "ausente" : b <= 6 ? `${b}/6` : `0x${b.toString(16)}`; }
   function renderStatus(p) {
-    const info = C.MODES[p.mode];
-    $("mMode").textContent = info ? info.name : `modo 0x${p.mode.toString(16)}`;
     if (!p.complete) return;
-    if (ADJ[p.mode]) $("mValue").innerHTML = ADJ[p.mode].big(ADJ[p.mode].get(p));
-    else $("mValue").textContent = p.valueText;
     $("mRes").textContent = p.ohms >= 9.99 ? "— (sem atomizador)" : `${p.ohms.toFixed(2)} Ω`;
     $("mPuffs").textContent = p.puffs.toLocaleString("pt-PT");
     $("mBat1").textContent = batText(p.bat1);
@@ -762,6 +856,7 @@ if (typeof module !== "undefined") module.exports = { Core, runSelfTests };
     renderBars($("bars2"), p.bat2 !== null && p.bat2 <= 6 ? p.bat2 : null);
     $("lastFrameInfo").textContent = `Última trama de estado: ${p.cmd === 3 ? "resposta" : "mudança"} 0x${p.sub.toString(16).padStart(2, "0")}; CRC ${p.crcOk ? "confere" : "não confere"}.`;
     renderPresets();
+    renderDial();
   }
   function currentPowerStatus() {
     const m = state.activeMode;
@@ -778,20 +873,21 @@ if (typeof module !== "undefined") module.exports = { Core, runSelfTests };
     document.querySelectorAll("#advReads button").forEach(b => b.disabled = !c);
     const canAdj = c && state.activeConfirmed && !state.locked && !state.reading && !state.modeBusy && typeof currentAdj === "function" && !!currentAdj();
     const canPower = canAdj && !!currentPowerStatus();   // campo W e predefinições: só em WATTS
-    ["btnMinus", "btnPlus", "slWatts"].forEach(id => $(id).disabled = !canAdj);
+    ["btnMinus", "btnPlus"].forEach(id => $(id).disabled = !canAdj);
     $("btnSetWatts").disabled = !canPower; $("inWatts").disabled = !canPower;
     $("testPill").classList.toggle("hidden", !state.testMode);
     if (typeof syncSlider === "function") { syncSlider(); showWanted(); }
-    document.querySelectorAll("#presetList .go").forEach(b => b.disabled = !canPower);
+    document.querySelectorAll("#presetList .go, #presetRow button").forEach(b => b.disabled = !canPower);
     if (typeof renderModeButtons === "function") renderModeButtons();
     $("btnSavePreset").disabled = !currentPowerStatus();
     $("btnFind").disabled = !c;
-    $("btnFind").textContent = state.findPlaying ? "Parar som" : "Tocar som";
-    $("btnFind").classList.toggle("playing", state.findPlaying);
+    $("btnFind").setAttribute("aria-pressed", String(state.findPlaying));
+    $("btnFind").setAttribute("aria-label", state.findPlaying ? "Parar o som do mod" : "Encontrar o mod (tocar som)");
+    $("btnFind").title = state.findPlaying ? "Parar som" : "Encontrar o mod";
     const pill = $("connState");
-    if (!c) { pill.textContent = "desligado"; pill.className = "pill pill-off"; }
-    else if (state.locked) { pill.textContent = "bloqueado"; pill.className = "pill pill-lock"; }
-    else { pill.textContent = "ligado"; pill.className = "pill pill-on"; }
+    pill.textContent = !c ? (state.connecting ? "A ligar…" : "Desligado") : state.locked ? "Bloqueado" : "Ligado";
+    pill.setAttribute("aria-label", pill.textContent + (c ? ". Toca para desligar" : ""));
+    renderDial();
   }
 
   // ---------- Receção ----------
@@ -817,7 +913,7 @@ if (typeof module !== "undefined") module.exports = { Core, runSelfTests };
       // Um 03 sem pedido à espera, ou uma leitura de parâmetros, nunca muda o modo ativo. O 37 também não.
       if (p.cmd === 0x07) state.activeMode = p.mode;
       else if (hit && !asParam) { state.activeMode = p.mode; if (!state.activeConfirmed) { state.activeConfirmed = true; log("INFO", `modo ativo confirmado por 02000000: ${modeName(p.mode)}`); } }
-      if (prev !== null && prev !== state.activeMode) { log("INFO", `modo ativo: ${modeName(prev)} → ${modeName(state.activeMode)}`); if (!W.running) { cancelTaps(); W.wanted = null; } }
+      if (prev !== null && prev !== state.activeMode) { log("INFO", `modo ativo: ${modeName(prev)} → ${modeName(state.activeMode)}`); cancelDrag("o mod mudou de modo"); if (!W.running) { cancelTaps(); W.wanted = null; } }
       if (p.mode === state.activeMode) renderStatus(p);
       if (hit) { clearTimeout(e.timer); state.expect = null; e.resolve(p); }
     } else if (p.kind === "info37") {
@@ -829,13 +925,12 @@ if (typeof module !== "undefined") module.exports = { Core, runSelfTests };
     } else if (p.kind === "verifyCode") {
       $("verifyDigits").textContent = p.valid ? p.digits.join("") : p.digits.map(d => "0x" + d.toString(16)).join(" ");
       $("verifyBox").classList.remove("hidden");
-      $("verifyBox").scrollIntoView({ behavior: "smooth", block: "center" });
     } else if (p.kind === "verifyCancel") {
       $("verifyBox").classList.add("hidden");
       log("INFO", "o mod cancelou a verificação (f80000ff)");
     } else if (p.kind === "findStopped") {
       state.findPlaying = false;
-      $("findInfo").textContent = "O som parou.";
+      flash("ok", "o som parou");
     }
     refreshUi();
   }
@@ -943,29 +1038,14 @@ if (typeof module !== "undefined") module.exports = { Core, runSelfTests };
   }
 
   // ---------- Valor em grande, estimativa e barra ----------
-  function renderEstimate() {
-    const el = $("mEst"), warn = $("estWarn"), cur = currentAdj();
-    if (!cur || cur.m !== 0x01) { el.textContent = ""; warn.classList.add("hidden"); return; }
-    const shown = (W.dragging && W.dragMode === 0x01) ? Number(sl.value) : (W.wanted != null && W.mode === 0x01 ? W.wanted : cur.v);
-    const est = C.estimateWatts(shown, cur.s.ohms);
-    if (est == null) { el.textContent = "Sem atomizador: não há watts estimados."; warn.classList.add("hidden"); return; }
-    el.textContent = `≈ ${est.toFixed(1)} W estimados (V² / Ω: ${vtxt(shown)} V, ${cur.s.ohms.toFixed(2)} Ω)`;
-    const over = est > C.WATTS_MAX;
-    warn.classList.toggle("hidden", !over);
-    if (over) warn.textContent = `⚠ ATENÇÃO: ≈ ${Math.round(est)} W estimados com ${vtxt(shown)} V e ${cur.s.ohms.toFixed(2)} Ω — acima de ${C.WATTS_MAX} W.`;
-  }
+  function renderEstimate() { renderDial(); }
   function estimateNote(m, v) {
     if (m !== 0x01) return "";
     const s = state.statusByMode[0x01]; const est = s ? C.estimateWatts(v, s.ohms) : null;
     if (est == null) return "";
     return ` — ≈ ${est.toFixed(1)} W estimados${est > C.WATTS_MAX ? ` (ACIMA DE ${C.WATTS_MAX} W)` : ""}`;
   }
-  function showWanted() {
-    const cur = currentAdj(), w = W.wanted;
-    const show = w != null && cur && W.mode === cur.m && cur.v !== w;
-    $("mWanted").textContent = show ? `a pedir ${cur.a.fmt(w)}…` : "";
-    renderEstimate();
-  }
+  function showWanted() { renderDial(); }
 
   function adjBlockReason() {
     if (!state.connected) return "Sem ligação.";
@@ -1046,47 +1126,197 @@ if (typeof module !== "undefined") module.exports = { Core, runSelfTests };
   // −/+: junta os toques seguidos e envia só o valor final, ~300 ms depois do último.
   function tap(delta) {
     const why = adjBlockReason();
-    if (why) { powerMsg("bad", why); return; }
+    if (why) { powerMsg("bad", why); return false; }
     const { m, a, v } = currentAdj();
     const base = (W.wanted != null && W.mode === m) ? W.wanted : v;
     const target = base + delta * a.step;
-    if (!a.valid(target)) { log("BLOQ", `${a.fmt(target)} fora de ${a.limits}`); powerMsg("bad", `Bloqueado: ${a.fmt(target)} está fora de ${a.limits}.`); return; }
+    if (!a.valid(target)) { log("BLOQ", `${a.fmt(target)} fora de ${a.limits}`); powerMsg("bad", `Bloqueado: ${a.fmt(target)} está fora de ${a.limits}.`); return false; }
     W.wanted = target; W.mode = m; showWanted();
     clearTimeout(W.debounce);
     W.debounce = setTimeout(() => { W.debounce = null; requestValue(W.wanted, m); }, TAP_DEBOUNCE_MS);
+    return true;
   }
   function cancelTaps() { clearTimeout(W.debounce); W.debounce = null; }
 
-  $("btnMinus").onclick = () => tap(-1);
-  $("btnPlus").onclick = () => tap(+1);
+  // Toque longo repete; como no toque simples, só o valor final é enviado (~300 ms depois de largar).
+  function holdButton(btn, dir) {
+    let timer = null, n = 0, active = false;
+    const stop = () => { if (!active) return; active = false; clearTimeout(timer); btn.classList.remove("held"); };
+    btn.addEventListener("pointerdown", e => {
+      if (btn.disabled) return;
+      e.preventDefault(); try { btn.setPointerCapture(e.pointerId); } catch (err) {}
+      active = true; n = 0; btn.classList.add("held");
+      if (!tap(dir)) { stop(); return; }
+      const rep = () => { if (!active) return; if (!tap(dir)) { stop(); return; } n++; timer = setTimeout(rep, n > 12 ? 40 : 90); };
+      timer = setTimeout(rep, 450);
+    });
+    btn.addEventListener("pointerup", stop); btn.addEventListener("pointercancel", stop); btn.addEventListener("lostpointercapture", stop);
+    btn.addEventListener("click", e => { if (e.detail === 0) tap(dir); });   // teclado
+  }
+  holdButton($("btnMinus"), -1);
+  holdButton($("btnPlus"), +1);
   $("btnSetWatts").onclick = () => { cancelTaps(); const raw = $("inWatts").value.trim(); requestWatts(raw === "" ? NaN : Number(raw)); };
 
-  // Barra deslizante: mostra o valor enquanto arrasta, só envia ao largar ("change").
-  // Em WATTS vai de 5 a 188 (W); em Volt de 50 a 800 (centésimos de V, passo 0,1 V).
-  const sl = $("slWatts");
-  sl.addEventListener("input", () => {
-    const cur = currentAdj();
-    if (!W.dragging) W.dragMode = cur ? cur.m : null;
-    W.dragging = true;
-    $("slLabel").textContent = cur && cur.m === W.dragMode ? cur.a.fmt(Number(sl.value)) : "—";
-    renderEstimate();
-  });
-  sl.addEventListener("change", () => { const dm = W.dragMode; W.dragging = false; W.dragMode = null; cancelTaps(); requestValue(Number(sl.value), dm); });
-  sl.addEventListener("blur", () => { W.dragging = false; W.dragMode = null; });
-  function syncSlider() {
-    const cur = currentAdj();
-    const a = cur ? cur.a : ADJ[0x02];
-    // Fora de WATTS/Volt (TC, Bypass) os botões ficam neutros: não mostram passos de W nem de V.
-    $("btnMinus").textContent = cur ? a.minus : "−"; $("btnMinus").setAttribute("aria-label", cur ? a.minusAria : "Menos");
-    $("btnPlus").textContent = cur ? a.plus : "+"; $("btnPlus").setAttribute("aria-label", cur ? a.plusAria : "Mais");
-    if (W.dragging) return;
-    if (sl.step !== String(a.step) || sl.min !== String(a.min) || sl.max !== String(a.max)) {
-      sl.min = String(a.min); sl.max = String(a.max); sl.step = String(a.step);
-      sl.setAttribute("aria-label", a.sliderAria);
+  // ---------- Mostrador (arco) ----------
+  // O número em grande é o valor que o mod devolveu. Um valor pedido e ainda não confirmado aparece esbatido,
+  // com "à espera do mod…". Ao arrastar, mostra o valor da bolinha e só envia ao largar (um só requestValue).
+  const R = 84, START = 135, SWEEP = 270;
+  const DRAG_STEP = { 0x02: 5, 0x01: 10 };           // ao arrastar: 5 W ou 0,1 V; o −/+ continua de 1 W / 0,1 V
+  const arcPt = t => { const r = (START + SWEEP * t) * Math.PI / 180; return [100 + R * Math.cos(r), 100 + R * Math.sin(r)]; };
+  const clamp01 = x => Math.max(0, Math.min(1, x));
+  function dialScale() {
+    const m = state.activeMode, st = state.statusByMode[m];
+    if (ADJ[m]) return { lo: ADJ[m].min, hi: ADJ[m].max, fmt: v => (m === 0x02 ? String(v) : vtxt(v)), unit: m === 0x02 ? "W" : "V" };
+    if (isTc(m) && st && st.complete) {
+      const t = C.tcFields(st.bytes.slice(4, 9));
+      const [lo, hi] = t.unit === "°F" ? [C.TC_F_MIN, C.TC_F_MAX] : [C.TC_C_MIN, C.TC_C_MAX];
+      return { lo, hi, fmt: v => String(v), unit: t.unit || "", tc: t };
     }
-    if (cur) { sl.value = String(Math.min(a.max, Math.max(a.min, cur.v))); $("slLabel").textContent = a.fmt(cur.v); }
-    else $("slLabel").textContent = "—";
+    return null;
   }
+  function renderDial() {
+    if (!$("dial")) return;
+    const c = state.connected, m = state.activeMode, st = c ? state.statusByMode[m] : null, body = document.body;
+    body.dataset.conn = c ? "on" : state.connecting ? "connecting" : "off";
+    body.dataset.m = c && m != null && state.activeConfirmed ? hexId(m) : "";
+    body.dataset.locked = state.locked ? "1" : "0";
+    const cur = c ? currentAdj() : null, sc = c ? dialScale() : null;
+    let value = null, text = "—", sub = "", hint = "", pending = false;
+    if (c && st && st.complete && state.activeConfirmed) {
+      if (cur) {
+        if (W.dragging && W.dragMode === cur.m) { value = W.dragValue; hint = "larga para enviar"; }
+        else if (W.wanted != null && W.mode === cur.m && W.wanted !== cur.v) { value = W.wanted; pending = true; hint = confirmResolve ? "confirma o envio…" : "à espera do mod…"; }
+        else value = cur.v;
+        text = sc.fmt(value);
+        if (cur.m === 0x01) {
+          const est = C.estimateWatts(value, st.ohms);
+          sub = est == null ? "≈ — W (sem atomizador)" : `≈ ${est < 100 ? est.toFixed(1) : Math.round(est)} W`;
+          const over = est != null && est > C.WATTS_MAX;
+          $("estWarn").classList.toggle("hidden", !over);
+          if (over) $("estWarn").innerHTML = `<span class="ai" aria-hidden="true">⚠</span><span><b>Acima de ${C.WATTS_MAX} W.</b> ≈ ${Math.round(est)} W estimados com ${vtxt(value)} V e ${st.ohms.toFixed(2)} Ω.</span>`;
+        } else $("estWarn").classList.add("hidden");
+      } else if (sc && sc.tc) {
+        value = sc.tc.temp; text = String(sc.tc.temp); sub = `limite ${st.tcWatts} W`; hint = "só leitura · muda no mod";
+        $("estWarn").classList.add("hidden");
+      } else {
+        text = m === 0x0b ? "BP" : st.valueText; sub = "só leitura";
+        $("estWarn").classList.add("hidden");
+      }
+      if (state.reading) hint = "a ler os valores do mod…";
+      else if (state.modeBusy) hint = "a mudar de modo…";
+    } else {
+      $("estWarn").classList.add("hidden");
+      if (c) hint = state.reading ? "a ler os valores do mod…" : "a confirmar o modo ativo…";
+    }
+    body.dataset.pending = pending ? "1" : "0";
+    $("mMode").textContent = !c ? (state.connecting ? "A ligar" : "Desligado") : state.activeConfirmed && m != null ? modeName(m) : "—";
+    $("mValue").textContent = text;
+    $("mUnit").textContent = sc && value != null ? sc.unit : "";
+    $("mSub").textContent = c ? sub : (state.connecting ? "a ligar ao mod…" : "Sem ligação ao mod");
+    $("mHint").textContent = c ? hint : "";
+    $("btnConnect").classList.toggle("hidden", c);
+    $("btnConnect").disabled = state.connecting || !("bluetooth" in navigator);
+    $("btnConnect").textContent = state.connecting ? "A ligar…" : "Ligar";
+    // arco
+    const frac = sc && value != null ? clamp01((value - sc.lo) / (sc.hi - sc.lo)) : 0;
+    $("prog").style.strokeDashoffset = String(100 - Math.max(0.005, frac) * 100);
+    $("lmin").textContent = sc && value != null ? sc.fmt(sc.lo).replace(/^0\.50$/, "0.5") : "";
+    $("lmax").textContent = sc && value != null ? `${sc.unit === "V" ? Math.round(sc.hi / 100) : sc.hi} ${sc.unit}` : "";
+    const editable = !!cur && !adjBlockReason();
+    const [kx, ky] = arcPt(frac);
+    $("knobG").style.transform = `translate(${kx}px, ${ky}px)`;
+    $("knobG").style.display = editable || W.dragging ? "" : "none";
+    const hit = $("knobHit");
+    hit.setAttribute("aria-disabled", String(!editable));
+    if (cur) { hit.setAttribute("aria-valuemin", cur.a.min); hit.setAttribute("aria-valuemax", cur.a.max); hit.setAttribute("aria-valuenow", value ?? cur.v); hit.setAttribute("aria-valuetext", cur.a.fmt(value ?? cur.v)); }
+    // topo e avisos
+    if (!c) { renderBars($("bars1"), null); renderBars($("bars2"), null); }
+    const ok = c && st && st.complete;
+    $("ohmTop").textContent = ok && st.ohms < 9.99 ? `${st.ohms.toFixed(2)} Ω` : "— Ω";
+    $("atomWarn").classList.toggle("hidden", !(ok && st.ohms >= 9.99));
+    $("batWarn").classList.toggle("hidden", !(ok && ((st.bat1 != null && st.bat1 <= 1) || (st.bat2 != null && st.bat2 <= 1))));
+    $("bpNote").classList.toggle("hidden", !(c && state.activeConfirmed && m === 0x0b));
+  }
+
+  // ---------- Arrastar a bolinha ----------
+  // Só a partir da bolinha (zona de toque de 64 px). Segue o gesto na window até o dedo levantar.
+  // pointerup → um só requestValue (o mesmo envio de sempre). pointercancel, mudança de modo,
+  // bloqueio ou ligação perdida → cancela sem enviar. Notificações durante o arrasto não mexem na bolinha.
+  W.dragValue = null;
+  let dragId = null, lastT = 0;
+  const knobHit = $("knobHit");
+  function sizeKnob() {
+    const w = $("svg").getBoundingClientRect().width || 300;
+    for (const id of ["knobHit", "knobRing"]) $(id).setAttribute("r", (32 * 200 / w).toFixed(2));
+  }
+  new ResizeObserver(sizeKnob).observe($("dial"));
+  function tFromPointer(e) {
+    const r = $("svg").getBoundingClientRect();
+    const x = (e.clientX - r.left) / r.width * 200 - 100, y = (e.clientY - r.top) / r.height * 200 - 100;
+    const rel = ((Math.atan2(y, x) * 180 / Math.PI) - START + 720) % 360;
+    return rel > SWEEP ? null : rel / SWEEP;          // zona vazia por baixo do arco: não muda o valor
+  }
+  function snapDrag(a, m, raw) { const st = DRAG_STEP[m] || a.step; return Math.min(a.max, Math.max(a.min, Math.round(raw / st) * st)); }
+  function stopDragListeners() {
+    window.removeEventListener("pointermove", onDragMove); window.removeEventListener("pointerup", onDragUp); window.removeEventListener("pointercancel", onDragCancel);
+    try { if (dragId !== null && knobHit.hasPointerCapture(dragId)) knobHit.releasePointerCapture(dragId); } catch (e) {}
+    dragId = null; document.body.classList.remove("dragging");
+  }
+  function cancelDrag(why) {
+    if (!W.dragging) return;
+    stopDragListeners();
+    W.dragging = false; W.dragMode = null; W.dragValue = null;
+    log("INFO", `arrasto cancelado (${why}): nada enviado`);
+    flash("warn", `arrasto cancelado: ${why}. Nada enviado.`);
+    renderDial();
+  }
+  knobHit.addEventListener("pointerdown", e => {
+    const cur = currentAdj();
+    if (!cur || adjBlockReason() || dragId !== null) return;
+    e.preventDefault();
+    dragId = e.pointerId;
+    try { knobHit.setPointerCapture(e.pointerId); } catch (err) {}
+    cancelTaps();
+    const start = (W.wanted != null && W.mode === cur.m) ? W.wanted : cur.v;
+    W.dragging = true; W.dragMode = cur.m; W.dragValue = start;
+    lastT = clamp01((start - cur.a.min) / (cur.a.max - cur.a.min));
+    document.body.classList.add("dragging");
+    window.addEventListener("pointermove", onDragMove, { passive: false });
+    window.addEventListener("pointerup", onDragUp);
+    window.addEventListener("pointercancel", onDragCancel);
+    renderDial();
+  });
+  function onDragMove(e) {
+    if (e.pointerId !== dragId || !W.dragging) return;
+    e.preventDefault();
+    if (state.activeMode !== W.dragMode || !state.connected) { cancelDrag("o mod mudou de modo"); return; }
+    const t = tFromPointer(e);
+    if (t === null || Math.abs(t - lastT) > 0.5) return;   // não salta de um extremo para o outro
+    lastT = t;
+    const a = ADJ[W.dragMode];
+    const v = snapDrag(a, W.dragMode, a.min + t * (a.max - a.min));
+    if (v !== W.dragValue) { W.dragValue = v; renderDial(); }
+  }
+  function onDragUp(e) {
+    if (e.pointerId !== dragId || !W.dragging) return;
+    const v = W.dragValue, dm = W.dragMode;
+    stopDragListeners();
+    W.dragging = false; W.dragMode = null; W.dragValue = null;
+    const cur = currentAdj();
+    if (cur && cur.m === dm && v === cur.v && !(W.wanted != null && W.mode === dm)) { renderDial(); return; }   // não mexeu: nada a enviar
+    requestValue(v, dm);
+    renderDial();
+  }
+  function onDragCancel(e) { if (e.pointerId === dragId) cancelDrag("o browser cancelou o gesto"); }
+  // Enquanto se arrasta, o browser não pode tratar o gesto como scroll.
+  $("dial").addEventListener("touchstart", e => { if (e.target === knobHit) e.preventDefault(); }, { passive: false });
+  $("dial").addEventListener("touchmove", e => { if (W.dragging) e.preventDefault(); }, { passive: false });
+  // Teclado na bolinha: setas como −/+.
+  knobHit.addEventListener("keydown", e => {
+    const d = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key];
+    if (d) { e.preventDefault(); tap(d); }
+  });
+  function syncSlider() { renderDial(); }
 
   // ---------- Mudança de modo: WATTS (02), Volt (01) e TC (0a, 08, 09) ----------
   // A trama vem SEMPRE do último estado que o mod enviou desse modo nesta ligação (state.statusByMode,
@@ -1096,7 +1326,7 @@ if (typeof module !== "undefined") module.exports = { Core, runSelfTests };
   const SWITCHABLE = [0x02, 0x01, 0x0a, 0x08, 0x09];
   const isTc = m => C.TC_MODES.includes(m);
   const TC_WARNING = "Usa o modo do metal da tua coil. Kanthal não funciona em TC.";
-  function modeMsg(kind, text) { const el = $("modeMsg"); el.className = `banner ${kind}`; el.textContent = text; }
+  function modeMsg(kind, text) { flash(kind, text); }
   // Texto dos bytes 4–8 de TC: temperatura, limite de watts (confirmado) e bytes 7–8 (hipótese: TCR).
   function tcText(b) { const t = C.tcFields(b); return `${t.temp} ${t.unit || "?"} · ${t.watts} W · bytes 7–8 = ${t.tcr} (TCR?)`; }
   function stateText(m, st) { return isTc(m) ? tcText(st.bytes.slice(4, 9)) : ADJ[m].fmt(ADJ[m].get(st)); }
@@ -1225,6 +1455,14 @@ if (typeof module !== "undefined") module.exports = { Core, runSelfTests };
       x.onclick = () => { if (confirm(`Apagar a predefinição ${w} W?`)) { savePresets(loadPresets().filter(v => v !== w)); renderPresets(); refreshUi(); } };
       chip.append(go, x); box.appendChild(chip);
     }
+    const row = $("presetRow"); row.innerHTML = "";
+    for (const w of list) {
+      const b = document.createElement("button"); b.type = "button"; b.textContent = `${w} W`;
+      b.setAttribute("aria-pressed", String(!!cur && cur.watts === w));
+      b.onclick = () => { cancelTaps(); requestWatts(w); };
+      row.appendChild(b);
+    }
+    if (!list.length) { const s = document.createElement("span"); s.className = "none"; s.textContent = "Sem predefinições: guarda-as no Avançado."; row.appendChild(s); }
     refreshUi();
   }
   $("btnSavePreset").onclick = () => {
@@ -1238,9 +1476,9 @@ if (typeof module !== "undefined") module.exports = { Core, runSelfTests };
   // ---------- Encontrar o mod ----------
   $("btnFind").onclick = async () => {
     if (state.findPlaying) {
-      if (await send(C.fromHex(C.FIND_STOP), "encontrar o mod: parar")) { state.findPlaying = false; $("findInfo").textContent = "Pedido para parar enviado."; }
+      if (await send(C.fromHex(C.FIND_STOP), "encontrar o mod: parar")) { state.findPlaying = false; flash("ok", "pedido para parar o som enviado"); }
     } else {
-      if (await send(C.fromHex(C.FIND_START), "encontrar o mod: tocar")) { state.findPlaying = true; $("findInfo").textContent = "A tocar… carregue em “Parar som” ou no botão do mod."; }
+      if (await send(C.fromHex(C.FIND_START), "encontrar o mod: tocar")) { state.findPlaying = true; flash("ok", "o mod está a tocar · toca outra vez no ícone para parar"); }
     }
     refreshUi();
   };
@@ -1289,10 +1527,11 @@ if (typeof module !== "undefined") module.exports = { Core, runSelfTests };
   // ---------- Ligação ----------
   function onDisconnected() {
     state.connected = false; state.txChar = null; state.findPlaying = false; state.activeConfirmed = false;
+    cancelDrag("ligação perdida");
     cancelTaps(); W.wanted = null; W.queued = null;
     cancelExpect();
     closeConfirm(false);
-    $("mMode").textContent = "Desligado";
+    state.connecting = false;
     log("INFO", "desligado");
     refreshUi();
   }
@@ -1307,7 +1546,7 @@ if (typeof module !== "undefined") module.exports = { Core, runSelfTests };
       device.addEventListener("gattserverdisconnected", onDisconnected);
       $("devName").textContent = `Equipamento: ${device.name || "(sem nome)"}`;
       log("INFO", `a ligar a ${device.name || device.id}`);
-      $("mMode").textContent = "A ligar…";
+      state.connecting = true; refreshUi();
       const server = await device.gatt.connect();
       const svc = await server.getPrimaryService(C.NUS_SERVICE);
       state.txChar = await svc.getCharacteristic(C.NUS_WRITE);
@@ -1316,20 +1555,25 @@ if (typeof module !== "undefined") module.exports = { Core, runSelfTests };
       rx.removeEventListener("characteristicvaluechanged", onNotify);
       rx.addEventListener("characteristicvaluechanged", onNotify);
       await rx.startNotifications();
-      state.connected = true; state.activeMode = null; state.statusByMode = {}; state.activeConfirmed = false; state.ackCount = 0;
+      state.connecting = false; state.connected = true; state.activeMode = null; state.statusByMode = {}; state.activeConfirmed = false; state.ackCount = 0;
       cancelTaps(); W.wanted = null; W.queued = null;
-      unlock(); $("powerMsg").classList.add("hidden");
+      unlock(); clearMsg();
       log("INFO", `ligado; notificações ativas; escrita ${state.writeWithResponse ? "com" : "sem"} resposta`);
       refreshUi();
       await initialReads();
     } catch (e) {
       log("AVISO", `ligação falhou: ${e.message}`);
-      $("mMode").textContent = "Sem ligação";
+      state.connecting = false;
       if (e.name === "NotFoundError") powerMsg("warn", "Nenhum equipamento escolhido. Se o mod não aparecer, ative “Mostrar todos os equipamentos BLE” em Avançado.");
       refreshUi();
     }
   };
   $("btnDisconnect").onclick = () => { if (state.device && state.device.gatt.connected) state.device.gatt.disconnect(); };
+  // Toque em "Ligado" no topo: desliga, depois de confirmar. Desligado: liga.
+  $("connState").onclick = () => {
+    if (!state.connected) { if (!state.connecting) $("btnConnect").click(); return; }
+    if (confirm("Desligar do mod?")) $("btnDisconnect").click();
+  };
 
   // ---------- Log / testes ----------
   $("btnCopy").onclick = async () => {
@@ -1345,6 +1589,11 @@ if (typeof module !== "undefined") module.exports = { Core, runSelfTests };
     const bad = r.filter(x => !x.ok).length;
     log(bad ? "AVISO" : "INFO", `autotestes: ${r.length - bad}/${r.length} passaram`);
   };
+
+  // ---------- Versão ----------
+  // Tem de acompanhar VERSION em sw.js ("mod-ble-" + APP_VERSION).
+  const APP_VERSION = "1.2";
+  $("appVer").textContent = APP_VERSION;
 
   // ---------- PWA ----------
   let installPrompt = null;
@@ -1362,6 +1611,7 @@ if (typeof module !== "undefined") module.exports = { Core, runSelfTests };
 
   if (!("bluetooth" in navigator)) { $("noBt").classList.remove("hidden"); $("btnConnect").disabled = true; }
   renderPresets();
+  sizeKnob();
   refreshUi();
 })();
 </script>

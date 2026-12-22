@@ -537,6 +537,15 @@ A proposta mantém o valor principal, o byte 6 e os bytes 7–8 tal como o mod o
   - service worker com rede primeiro para a página e `cache:"reload"` ao instalar.
 - **Continua igual:** o Bypass só em leitura e nenhum controlo para os bytes 7–8.
 
+### 1.19 Novo ecrã (dev-a-1) no mod real e passagem a v1.2 🟢 (2026-12-22)
+
+- 🟢 **A dev-a-1 passou no mod real** (teste do utilizador: "tudo funciona"). É o visual da proposta A (mostrador) ligado ao envio real.
+- **Só muda a interface.** O Core (protocolo, CRC, lista de comandos permitidos e limites) é copiado byte a byte da v1.1.1, e os 103 autotestes passam.
+- **Envio:** o arco, o −/+ e as predefinições usam o mesmo caminho da v1.1.1: um só `04` ao largar, leitura de volta com `0200001M` e bloqueio se o valor vier diferente ou não houver resposta em 4 s.
+- **Arrasto:** as notificações do mod não mexem na bolinha. Uma mudança de modo (`07` ou `03` de outro modo), o bloqueio, a ligação perdida ou o `pointercancel` cancelam o arrasto sem enviar.
+- **v1.2 (estável):** é a dev-a-1 sem as etiquetas de desenvolvimento, com o número da versão em pequeno no Avançado.
+- **Continua igual:** TC com o arco só de leitura, o Bypass só em leitura e nenhum controlo para os bytes 7–8.
+
 ---
 
 ## 2. O que fica por confirmar no mod real (tudo só de leitura)

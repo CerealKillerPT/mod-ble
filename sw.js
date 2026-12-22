@@ -7,7 +7,7 @@
 // v1.1.1: só trata a própria página e os ficheiros da lista. O /dev/ (que tem o seu service worker)
 // e qualquer outra página do site não são intercetados, para não ficarem guardados no lugar do index.html.
 // As predefinições e preferências estão no localStorage, que o service worker não toca.
-const VERSION = "mod-ble-1.1.1";
+const VERSION = "mod-ble-1.2";
 const FILES = ["./", "./index.html", "./manifest.webmanifest", "./icon.svg", "./icon-192.png", "./icon-512.png"];
 
 self.addEventListener("install", event => {
