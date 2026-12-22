@@ -1,7 +1,7 @@
 // Service worker: guarda os ficheiros da app para abrir sem internet.
 // Ao publicar uma versão nova, mude VERSION para que os telemóveis descarreguem os ficheiros novos.
 // Cache própria da versão dev: o prefixo não coincide com o da v1.0 ("mod-ble-1…").
-const VERSION = "mod-ble-dev-registo-1";
+const VERSION = "mod-ble-dev-modos-1";
 const FILES = ["./", "./index.html", "./manifest.webmanifest", "./icon.svg", "./icon-192.png", "./icon-512.png"];
 
 self.addEventListener("install", event => {
