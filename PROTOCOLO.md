@@ -323,7 +323,8 @@ Esta trama é agora um autoteste da página (`index.html`).
 | `0xAA` na bateria 2 (sem 2.ª bateria) | ⚠️ não observado |
 | Modos `03`–`07` | não existem neste mod |
 | Voltagem: mudar para Volt com `04 00 00 01` | 🟢 confirmado |
-| Temperatura (TC) por `04` | ⚠️ não testado (bloqueado) |
+| TC: bytes 7–8 = TCR × 1 000 000 (u16 LE) | 🟢 confirmado no ecrã do mod |
+| Temperatura (TC) por `04` | 🧪 página dev-modos-4 (§1.16), ainda não testado |
 | Marcador `ff8888` no anúncio | ⚠️ não verificado |
 
 ### 1.11 Mudança de modo na app original ✅ (análise do smali, 2026-12-22)
@@ -456,6 +457,27 @@ A proposta mantém o valor principal, o byte 6 e os bytes 7–8 tal como o mod o
   - Mostra os watts estimados (V² / Ω) quando há atomizador e avisa em destaque acima de 188 W. A estimativa não bloqueia.
 - **Mudança de modo:** com o "Modo de testes" desligado, muda logo, sem confirmação. Continua a confirmar com `02000000`.
 - **TC e Bypass:** só leitura, como antes.
+
+---
+
+### 1.16 TCR confirmado e mudança para TC (dev-modos-4) 🟢/🧪 (2026-12-22)
+
+- 🟢 **Confirmado no ecrã do mod pelo utilizador:** nos modos TC, os bytes 7–8 são o **TCR × 1 000 000** (u16 LE): Ni 6500, Ti 4000 e SS 1100. Isto corrige o ⚠️ da §1.13: a app original não lê estes bytes, mas o mod usa-os.
+- **Trama TC usada pela página** (`08` Ni, `09` Ti, `0a` SS):
+  - `04 00 00 0M`, seguido dos **bytes 4–8 copiados** do último estado que o mod enviou desse modo nesta ligação (temperatura, nibble °F/°C, limite de watts e TCR);
+  - bytes 9–17 a `00`;
+  - CRC-16/MODBUS LE no fim.
+- **A lista de permitidos só a deixa passar se:**
+  - o TCR não for 0;
+  - a temperatura estiver entre 200 e 600 °F ou entre 100 e 315 °C (nibble `8` = °F, `0` = °C; outro nibble → bloqueia);
+  - o limite estiver entre 5 e 188 W;
+  - os bytes 9–17 forem zero e o CRC for válido.
+- **Só com o "Modo de testes" ligado.** Só muda de modo: não há botões para alterar a temperatura, os watts ou o TCR.
+- **Depois do envio:**
+  - `02000000` (ou `0200001M`, se o modo não mudou) e comparação dos bytes 4–8 recebidos com os enviados;
+  - se algum mudar, bloqueia e mostra os dois valores.
+- **Bypass `0b`:** continua só em leitura e nunca é enviado.
+- 🧪 **Ainda não testado no mod real:** se o `04` de TC muda o modo, como faz em WATTS e Volt.
 
 ---
 
