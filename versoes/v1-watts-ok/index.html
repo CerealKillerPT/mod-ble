@@ -1,0 +1,704 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mod BLE — leitura e potência</title>
+<style>
+  :root {
+    --bg: #111315; --panel: #1b1e21; --line: #2c3035; --text: #e6e8ea; --muted: #9aa1a8;
+    --accent: #4fa3ff; --ok: #3ec27a; --warn: #f0b429; --bad: #f25f5c;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); line-height: 1.4; }
+  main { max-width: 760px; margin: 0 auto; padding: 16px; display: grid; gap: 14px; }
+  h1 { font-size: 1.2rem; margin: 4px 0 0; }
+  h2 { font-size: .95rem; margin: 0 0 10px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+  button { font: inherit; background: #2a2f35; color: var(--text); border: 1px solid #3a4047; border-radius: 8px; padding: 8px 12px; cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #06121f; font-weight: 600; }
+  button.danger { border-color: var(--bad); color: var(--bad); }
+  input[type=number] { font: inherit; width: 6.5em; padding: 8px; border-radius: 8px; border: 1px solid #3a4047; background: #0e1012; color: var(--text); }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .muted { color: var(--muted); font-size: .88rem; }
+  .status-pill { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: .85rem; border: 1px solid var(--line); }
+  .pill-off { color: var(--muted); } .pill-on { color: var(--ok); border-color: var(--ok); } .pill-lock { color: var(--bad); border-color: var(--bad); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+  .metric { background: #15181b; border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
+  .metric .label { font-size: .78rem; color: var(--muted); }
+  .metric .value { font-size: 1.35rem; font-variant-numeric: tabular-nums; margin-top: 2px; }
+  .bars { display: flex; gap: 3px; margin-top: 6px; }
+  .bars span { width: 14px; height: 10px; border-radius: 2px; background: #2c3035; }
+  .bars span.on { background: var(--ok); }
+  .mono { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: .85rem; word-break: break-all; }
+  .banner { padding: 10px 12px; border-radius: 8px; border: 1px solid; margin-top: 10px; }
+  .banner.warn { border-color: var(--warn); color: var(--warn); }
+  .banner.bad { border-color: var(--bad); color: var(--bad); }
+  .banner.ok { border-color: var(--ok); color: var(--ok); }
+  .hidden { display: none !important; }
+  #confirmBox { border-color: var(--warn); }
+  #confirmHex, #nextHex { background: #0e1012; border: 1px solid var(--line); border-radius: 6px; padding: 8px; margin: 8px 0; }
+  .digits { font-size: 2.2rem; letter-spacing: .4em; font-variant-numeric: tabular-nums; margin: 6px 0 10px; }
+  #log { max-height: 340px; overflow: auto; background: #0e1012; border: 1px solid var(--line); border-radius: 6px; padding: 8px; }
+  #log div { padding: 2px 0; border-bottom: 1px dashed #22262a; }
+  .tx { color: #8cc4ff; } .rx { color: #9be3b4; } .blk { color: var(--bad); } .inf { color: var(--muted); } .wrn { color: var(--warn); }
+  details summary { cursor: pointer; color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Mod Vandy Vape — ligação BLE</h1>
+    <p class="muted">Leitura do estado e mudança de potência (5–188 W). Sem disparo remoto, sem curvas, sem firmware. Feito de raiz a partir do PROTOCOLO.md.</p>
+  </header>
+
+  <section>
+    <h2>Ligação</h2>
+    <div class="row">
+      <button id="btnConnect" class="primary">Ligar ao mod</button>
+      <button id="btnDisconnect" disabled>Desligar</button>
+      <label class="muted"><input type="checkbox" id="chkAll"> Mostrar todos os equipamentos BLE</label>
+    </div>
+    <p class="row" style="margin:10px 0 0">
+      <span id="connState" class="status-pill pill-off">desligado</span>
+      <span id="devName" class="muted"></span>
+    </p>
+    <div id="noBt" class="banner bad hidden">Este browser não tem Web Bluetooth. Use o Chrome (Android ou PC), numa página https:// ou localhost.</div>
+    <div id="lockBanner" class="banner bad hidden"></div>
+  </section>
+
+  <section id="verifyBox" class="hidden">
+    <h2>Verificação pedida pelo mod</h2>
+    <p>O mod enviou este código. Confirme que é <b>igual</b> ao que aparece no ecrã do mod.</p>
+    <div id="verifyDigits" class="digits">----</div>
+    <div class="row">
+      <button id="btnVerifyOk" class="primary">É igual — enviar F600000000000000</button>
+      <button id="btnVerifyNo" class="danger">Não é igual — enviar F6000000000000FF</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>Estado</h2>
+    <div class="grid">
+      <div class="metric"><div class="label">Modo ativo</div><div class="value" id="mMode">—</div></div>
+      <div class="metric"><div class="label" id="mValueLabel">Potência / voltagem / temperatura</div><div class="value" id="mValue">—</div></div>
+      <div class="metric"><div class="label">Resistência</div><div class="value" id="mRes">—</div></div>
+      <div class="metric"><div class="label">Puffs</div><div class="value" id="mPuffs">—</div></div>
+      <div class="metric"><div class="label">Bateria 1</div><div class="value" id="mBat1">—</div><div class="bars" id="bars1"></div></div>
+      <div class="metric"><div class="label">Bateria 2</div><div class="value" id="mBat2">—</div><div class="bars" id="bars2"></div></div>
+    </div>
+    <p class="muted" id="lastFrameInfo" style="margin:10px 0 0"></p>
+    <div class="row" style="margin-top:10px">
+      <button id="btnRefresh" disabled>Atualizar (02000000 + 36000027)</button>
+      <button id="btnReadActive" disabled>Ler parâmetros do modo ativo</button>
+    </div>
+    <details style="margin-top:12px">
+      <summary>Avançado: ler parâmetros de outro modo (0200001X)</summary>
+      <p class="muted">A app original só pedia os parâmetros do modo <b>ativo</b>. Não está confirmado que pedir os de outro modo não mude o modo no mod. Use por sua conta.</p>
+      <div class="row" id="advReads"></div>
+    </details>
+  </section>
+
+  <section>
+    <h2>Potência (só modos 02–07)</h2>
+    <div class="row">
+      <button id="btnMinus" disabled>−1 W</button>
+      <button id="btnPlus" disabled>+1 W</button>
+      <input type="number" id="inWatts" min="5" max="188" step="1" placeholder="W">
+      <button id="btnSetWatts" disabled>Preparar envio…</button>
+    </div>
+    <p class="muted" style="margin:8px 0 0">Limites fixos de 5 a 188 W. No máximo 10 W de diferença por envio, em relação ao valor que o mod reportou. Cada envio é confirmado pelo pedido 0200001X a seguir.</p>
+    <div id="powerMsg" class="banner hidden"></div>
+  </section>
+
+  <section id="confirmBox" class="hidden">
+    <h2>Confirmar envio</h2>
+    <div id="confirmText"></div>
+    <div id="confirmHex" class="mono"></div>
+    <div class="row">
+      <button id="btnConfirmYes" class="primary">Enviar</button>
+      <button id="btnConfirmNo">Cancelar</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>Próxima trama</h2>
+    <div id="nextHex" class="mono">—</div>
+  </section>
+
+  <section>
+    <h2>Log (hex)</h2>
+    <div class="row" style="margin-bottom:8px">
+      <button id="btnCopy">Copiar log</button>
+      <button id="btnClear">Limpar</button>
+      <button id="btnTests">Executar autotestes</button>
+    </div>
+    <div id="log" class="mono"></div>
+  </section>
+</main>
+
+<!-- ===================== NÚCLEO DO PROTOCOLO (sem DOM; testável) ===================== -->
+<script id="core">
+"use strict";
+const Core = (() => {
+  // UUIDs do Nordic UART Service (confirmados no PROTOCOLO.md §1.1)
+  const NUS_SERVICE = "6e400001-b5a3-f393-e0a9-e50e24dcca9e";
+  const NUS_WRITE   = "6e400002-b5a3-f393-e0a9-e50e24dcca9e";
+  const NUS_NOTIFY  = "6e400003-b5a3-f393-e0a9-e50e24dcca9e";
+  const COMPANY_ID  = 0x8888; // marcador ff 88 88 no anúncio
+  const CHUNK = 20, CHUNK_DELAY_MS = 100;
+  const WATTS_MIN = 5, WATTS_MAX = 188, MAX_STEP = 10;
+
+  const MODES = {
+    0x01: { name: "Voltagem", kind: "voltage" },
+    0x02: { name: "Potência — Normal", kind: "power" },
+    0x03: { name: "Potência — S", kind: "power" },
+    0x04: { name: "Potência — H", kind: "power" },
+    0x05: { name: "Potência — DL", kind: "power" },
+    0x06: { name: "Potência — MTL", kind: "power" },
+    0x07: { name: "Potência — App", kind: "power" },
+    0x08: { name: "Temperatura — Ni", kind: "temp" },
+    0x09: { name: "Temperatura — Ti", kind: "temp" },
+    0x0a: { name: "Temperatura — SS", kind: "temp" },
+  };
+
+  function toHex(bytes, sep = " ") {
+    return Array.from(bytes, b => b.toString(16).padStart(2, "0")).join(sep);
+  }
+  function fromHex(str) {
+    const s = str.replace(/[^0-9a-fA-F]/g, "");
+    if (s.length % 2) throw new Error("hex com número ímpar de dígitos");
+    const out = new Uint8Array(s.length / 2);
+    for (let i = 0; i < out.length; i++) out[i] = parseInt(s.substr(i * 2, 2), 16);
+    return out;
+  }
+
+  // CRC-16/MODBUS: init 0xFFFF, polinómio refletido 0xA001, sem XOR final.
+  function crc16modbus(bytes) {
+    let crc = 0xffff;
+    for (const b of bytes) {
+      crc ^= b;
+      for (let i = 0; i < 8; i++) crc = (crc & 1) ? (crc >>> 1) ^ 0xa001 : crc >>> 1;
+    }
+    return crc & 0xffff;
+  }
+  // Acrescenta o CRC sempre como 2 bytes little-endian.
+  function withCrc(body) {
+    const c = crc16modbus(body);
+    const out = new Uint8Array(body.length + 2);
+    out.set(body);
+    out[body.length] = c & 0xff;
+    out[body.length + 1] = c >>> 8;
+    return out;
+  }
+  function crcMatches(frame) {
+    if (frame.length < 3) return false;
+    const c = crc16modbus(frame.subarray(0, frame.length - 2));
+    return frame[frame.length - 2] === (c & 0xff) && frame[frame.length - 1] === (c >>> 8);
+  }
+
+  // Pedido de parâmetros de um modo: 02 00 00 (0x10 + modo)
+  function readRequestFor(mode) {
+    if (!MODES[mode]) throw new Error("modo desconhecido");
+    return Uint8Array.of(0x02, 0x00, 0x00, 0x10 + mode);
+  }
+
+  // Trama de potência: 04 00 00 0M | PP | 13×00 | CRC LE  (20 bytes)
+  function buildPowerFrame(mode, watts) {
+    if (!(mode >= 0x02 && mode <= 0x07)) throw new Error("só modos de potência 02–07");
+    if (!Number.isInteger(watts)) throw new Error("watts tem de ser inteiro");
+    if (watts < WATTS_MIN || watts > WATTS_MAX) throw new Error(`fora dos limites ${WATTS_MIN}–${WATTS_MAX} W`);
+    const body = new Uint8Array(18);
+    body[0] = 0x04; body[3] = mode; body[4] = watts;
+    return withCrc(body);
+  }
+
+  // ---------- Lista de comandos permitidos. Tudo o resto é bloqueado. ----------
+  const EXACT_ALLOWED = new Set([
+    "02000000",
+    ...Array.from({ length: 10 }, (_, i) => "020000" + (0x11 + i).toString(16).padStart(2, "0")),
+    "36000027",
+    "f600000000000000", // verificação: aceitar
+    "f6000000000000ff", // verificação: recusar/sair
+    "f6000000000000fe", // verificação: tempo esgotado
+  ]);
+  function checkAllowed(frame) {
+    const h = toHex(frame, "");
+    if (EXACT_ALLOWED.has(h)) return { ok: true };
+    if (frame.length === 20 && frame[0] === 0x04 && frame[1] === 0 && frame[2] === 0) {
+      const m = frame[3], w = frame[4];
+      if (!(m >= 0x02 && m <= 0x07)) return { ok: false, reason: "04: modo fora de 02–07" };
+      if (w < WATTS_MIN || w > WATTS_MAX) return { ok: false, reason: `04: ${w} W fora de ${WATTS_MIN}–${WATTS_MAX}` };
+      for (let i = 5; i < 18; i++) if (frame[i] !== 0) return { ok: false, reason: "04: bytes 5–17 não são zero" };
+      if (!crcMatches(frame)) return { ok: false, reason: "04: CRC inválido" };
+      return { ok: true };
+    }
+    return { ok: false, reason: "comando fora da lista permitida" };
+  }
+
+  // ---------- Descodificação das notificações ----------
+  function u16le(f, i) { return f[i] | (f[i + 1] << 8); }
+
+  function parseFrame(f) {
+    if (!f || f.length === 0) return { kind: "empty" };
+    const b0 = f[0];
+    const hdr0 = f.length >= 3 && f[1] === 0 && f[2] === 0;
+
+    if (b0 === 0xfd && hdr0 && f.length >= 7) {
+      const digits = Array.from(f.subarray(3, 7));
+      return { kind: "verifyCode", digits, valid: digits.every(d => d <= 9) };
+    }
+    if (b0 === 0xf8 && hdr0 && f.length >= 4 && f[3] === 0xff) return { kind: "verifyCancel" };
+    if (b0 === 0x37 && hdr0 && f.length >= 4) {
+      return { kind: "activeMode", mode: f[3], modeKnown: !!MODES[f[3]] };
+    }
+    if (b0 === 0x39 && hdr0) return { kind: "pingReply" };
+    if (b0 === 0x33 && hdr0 && f.length >= 4 && f[3] === 0xff) return { kind: "findStopped" };
+
+    if ((b0 === 0x03 || b0 === 0x07) && hdr0 && f.length >= 4) {
+      const sub = f[3];
+      let mode = null, isParamReply = false;
+      if (sub >= 0x11 && sub <= 0x1a) { mode = sub - 0x10; isParamReply = (b0 === 0x03); }
+      else if (sub >= 0x01 && sub <= 0x0a) { mode = sub; }
+      if (mode === null) return { kind: "unknown" };
+      // isReply: 0x03 é resposta a um pedido (no mod real, 02000000 → 03 00 00 02).
+      // isParamReply: resposta com SUB 0x1X (prevista pelo código, ainda não observada no mod).
+      const out = { kind: "status", cmd: b0, sub, mode, isReply: b0 === 0x03, isParamReply, complete: f.length >= 16 };
+      if (!out.complete) return out;
+      const info = MODES[mode];
+      if (info.kind === "power") {
+        out.watts = u16le(f, 4);
+        out.valueText = `${out.watts} W`;
+      } else if (info.kind === "voltage") {
+        out.volts = u16le(f, 4) / 100;
+        out.valueText = `${out.volts.toFixed(2)} V`;
+      } else {
+        out.temp = ((f[5] & 0x0f) << 8) | f[4];
+        out.unit = (f[5] >> 4) === 0x8 ? "°F" : "°C";
+        out.valueText = `${out.temp} ${out.unit}`;
+      }
+      out.ohms = u16le(f, 9) / 100;
+      out.puffs = f[11] | (f[12] << 8) | (f[13] << 16);
+      out.bat1 = f[14];
+      out.bat2 = f[15] === 0xaa ? null : f[15];
+      out.crcOk = crcMatches(f);
+      return out;
+    }
+    return { kind: "unknown" };
+  }
+
+  return {
+    NUS_SERVICE, NUS_WRITE, NUS_NOTIFY, COMPANY_ID, CHUNK, CHUNK_DELAY_MS,
+    WATTS_MIN, WATTS_MAX, MAX_STEP, MODES,
+    toHex, fromHex, crc16modbus, withCrc, crcMatches,
+    readRequestFor, buildPowerFrame, checkAllowed, parseFrame,
+  };
+})();
+
+// ---------- Autotestes (executáveis no browser e em Node) ----------
+function runSelfTests() {
+  const C = Core, results = [];
+  const t = (name, fn) => { try { const r = fn(); results.push({ name, ok: r === true, info: r === true ? "" : String(r) }); } catch (e) { results.push({ name, ok: false, info: e.message }); } };
+  const eq = (a, b) => a === b || `obtido ${a}, esperado ${b}`;
+
+  t("CRC vetor padrão '123456789' = 4b37", () => eq(C.crc16modbus(new TextEncoder().encode("123456789")).toString(16), "4b37"));
+  t("Trama 40 W modo 02", () => eq(C.toHex(C.buildPowerFrame(2, 40), ""), "0400000228000000000000000000000000009afc"));
+  t("Trama 75 W modo 02", () => eq(C.toHex(C.buildPowerFrame(2, 75), ""), "040000024b00000000000000000000000000f99f"));
+  t("Trama 5 W modo 02", () => eq(C.toHex(C.buildPowerFrame(2, 5), ""), "040000020500000000000000000000000000b7d1"));
+  t("Trama 188 W modo 02", () => eq(C.toHex(C.buildPowerFrame(2, 188), ""), "04000002bc000000000000000000000000000fa8"));
+  t("CRC pequeno sai com 2 bytes LE", () => {
+    // procura um corpo cujo CRC seja < 0x100 e confirma o formato
+    for (let i = 0; i < 70000; i++) {
+      const body = Uint8Array.of(i & 0xff, (i >> 8) & 0xff, i >> 16);
+      const c = C.crc16modbus(body);
+      if (c < 0x100) { const f = C.withCrc(body); return eq(C.toHex(f.subarray(3), ""), (c & 0xff).toString(16).padStart(2, "0") + "00"); }
+    }
+    return "não encontrado";
+  });
+  t("Recusa 4 W", () => { try { C.buildPowerFrame(2, 4); return "não recusou"; } catch { return true; } });
+  t("Recusa 189 W", () => { try { C.buildPowerFrame(2, 189); return "não recusou"; } catch { return true; } });
+  t("Recusa modo 01 (voltagem)", () => { try { C.buildPowerFrame(1, 40); return "não recusou"; } catch { return true; } });
+  t("Recusa modo 08 (temperatura)", () => { try { C.buildPowerFrame(8, 40); return "não recusou"; } catch { return true; } });
+  t("Recusa 40.5 W", () => { try { C.buildPowerFrame(2, 40.5); return "não recusou"; } catch { return true; } });
+
+  const allowed = h => C.checkAllowed(C.fromHex(h)).ok;
+  t("Permite 02000000", () => allowed("02000000"));
+  t("Permite 36000027", () => allowed("36000027"));
+  t("Permite 02000011 e 0200001a", () => allowed("02000011") && allowed("0200001a"));
+  t("Permite F600000000000000", () => allowed("F600000000000000"));
+  t("Permite 04 de 40 W", () => allowed("0400000228000000000000000000000000009afc"));
+  for (const h of ["0e00004f5441", "30000000", "300000ff", "fc", "380000", "120000", "2a0000", "02000010", "0200001b", "03000012", "07000002", "3600008a"])
+    t(`Bloqueia ${h}`, () => !allowed(h) || "foi permitido");
+  t("Bloqueia 04 com CRC errado", () => !allowed("0400000228000000000000000000000000009afd") || "foi permitido");
+  t("Bloqueia 04 modo 01", () => !C.checkAllowed(C.withCrc(Uint8Array.of(4,0,0,1,40,0,0,0,0,0,0,0,0,0,0,0,0,0))).ok || "foi permitido");
+  t("Bloqueia 04 com payload extra", () => !C.checkAllowed(C.withCrc(Uint8Array.of(4,0,0,2,40,0,0,0,0,0,0,0,0,0,0,0,0,1))).ok || "foi permitido");
+
+  // Tramas REAIS do Jackaroo Dual (nRF Connect, 2026-12-22) — PROTOCOLO.md §1.9.
+  t("REAL: resposta a 02000000 = 50 W, 9,99 Ω, 78530 puffs, bat 3 + 6, CRC A5 E9", () => {
+    const p = C.parseFrame(C.fromHex("03-00-00-02-32-00-00-00-00-E7-03-C2-32-01-03-06-00-00-A5-E9"));
+    return eq(JSON.stringify([p.kind, p.mode, p.isReply, p.complete, p.watts, p.ohms, p.puffs, p.bat1, p.bat2, p.crcOk]),
+              JSON.stringify(["status", 2, true, true, 50, 9.99, 78530, 3, 6, true]));
+  });
+  t("REAL: CRC da trama 03… calculado = 0xE9A5", () => eq(C.crc16modbus(C.fromHex("030000023200000000E703C2320103060000")).toString(16), "e9a5"));
+  t("REAL: resposta 31 00 00 00 FF … D0 E8 tem CRC válido e não é tratada como estado", () => {
+    const f = C.fromHex("31000000FF" + "00".repeat(13) + "D0E8");
+    return eq(JSON.stringify([f.length, C.crcMatches(f), C.parseFrame(f).kind]), JSON.stringify([20, true, "unknown"]));
+  });
+  t("REAL: o envio acidental em ASCII (30 32 30 30…) é bloqueado", () => !C.checkAllowed(C.fromHex("3032303030303030")).ok || "foi permitido");
+  t("Mudança espontânea 07 não conta como resposta", () => eq(C.parseFrame(C.withCrc(C.fromHex("07000002 3200 000000 e703 c23201 03 06"))).isReply, false));
+
+  // Tramas de exemplo SINTÉTICAS, montadas segundo o layout do PROTOCOLO.md (não são capturas reais).
+  t("Estado potência: 40 W, 0,25 Ω, 1234 puffs, bat 5 + ausente", () => {
+    const f = C.withCrc(C.fromHex("03000012 2800 000000 1900 d20400 05 aa"));
+    const p = C.parseFrame(f);
+    return eq(JSON.stringify([p.kind, p.mode, p.watts, p.ohms, p.puffs, p.bat1, p.bat2, p.crcOk, p.isParamReply]),
+              JSON.stringify(["status", 2, 40, 0.25, 1234, 5, null, true, true]));
+  });
+  t("Estado com duas baterias (3 e 6)", () => {
+    const p = C.parseFrame(C.withCrc(C.fromHex("03000016 4b00 000000 2c01 010000 03 06")));
+    return eq(JSON.stringify([p.mode, p.watts, p.ohms, p.puffs, p.bat1, p.bat2]), JSON.stringify([6, 75, 3, 1, 3, 6]));
+  });
+  t("Estado voltagem: 3,70 V", () => {
+    const p = C.parseFrame(C.withCrc(C.fromHex("03000011 7201 000000 1900 000000 04 aa")));
+    return eq(p.valueText, "3.70 V");
+  });
+  t("Estado temperatura °F: 480", () => {
+    const p = C.parseFrame(C.withCrc(C.fromHex("03000018 e081 000000 0f00 000000 06 aa")));
+    return eq(p.valueText, "480 °F");
+  });
+  t("Estado temperatura °C: 230", () => {
+    const p = C.parseFrame(C.withCrc(C.fromHex("0300001a e600 000000 0f00 000000 06 aa")));
+    return eq(p.valueText, "230 °C");
+  });
+  t("Mudança de modo 07 00 00 05 (não é resposta a pedido)", () => {
+    const p = C.parseFrame(C.withCrc(C.fromHex("07000005 1e00 000000 1900 000000 02 aa")));
+    return eq(JSON.stringify([p.kind, p.mode, p.isParamReply, p.watts]), JSON.stringify(["status", 5, false, 30]));
+  });
+  t("Modo ativo 37 00 00 03", () => { const p = C.parseFrame(C.fromHex("37000003")); return eq(p.kind + p.mode, "activeMode3"); });
+  t("Código de verificação fd 00 00 01 02 03 04", () => { const p = C.parseFrame(C.fromHex("fd00000102030400")); return eq(p.digits.join(""), "1234"); });
+  t("Cancelamento f8 00 00 ff", () => eq(C.parseFrame(C.fromHex("f80000ff")).kind, "verifyCancel"));
+  t("Estado curto não inventa valores", () => { const p = C.parseFrame(C.fromHex("03000012")); return eq(p.complete === false && p.watts === undefined, true); });
+  t("Lixo → unknown", () => eq(C.parseFrame(C.fromHex("aabbccdd")).kind, "unknown"));
+
+  return results;
+}
+if (typeof module !== "undefined") module.exports = { Core, runSelfTests };
+</script>
+
+<!-- ===================== INTERFACE / BLUETOOTH ===================== -->
+<script>
+"use strict";
+(() => {
+  if (typeof document === "undefined") return;
+  const $ = id => document.getElementById(id);
+  const C = Core;
+
+  const state = {
+    device: null, txChar: null, rxChar: null, writeWithResponse: true,
+    connected: false, locked: false, lockReason: "",
+    activeMode: null, statusByMode: {}, pendingSet: null, sendChain: Promise.resolve(),
+  };
+
+  // ---------- Log ----------
+  const logLines = [];
+  function ts() { const d = new Date(); return d.toLocaleTimeString("pt-PT", { hour12: false }) + "." + String(d.getMilliseconds()).padStart(3, "0"); }
+  function log(type, text) {
+    const line = `${ts()} ${type.padEnd(4)} ${text}`;
+    logLines.push(line);
+    const div = document.createElement("div");
+    div.className = { TX: "tx", RX: "rx", BLOQ: "blk", INFO: "inf", AVISO: "wrn", TESTE: "inf" }[type] || "inf";
+    div.textContent = line;
+    const box = $("log");
+    box.appendChild(div);
+    box.scrollTop = box.scrollHeight;
+  }
+
+  // ---------- Confirmação genérica ----------
+  let confirmResolve = null;
+  function askConfirm(text, frame) {
+    $("confirmText").textContent = text;
+    $("confirmHex").textContent = C.toHex(frame);
+    $("confirmBox").classList.remove("hidden");
+    $("confirmBox").scrollIntoView({ behavior: "smooth", block: "center" });
+    return new Promise(res => { confirmResolve = res; });
+  }
+  function closeConfirm(answer) {
+    $("confirmBox").classList.add("hidden");
+    if (confirmResolve) { const r = confirmResolve; confirmResolve = null; r(answer); }
+  }
+  $("btnConfirmYes").onclick = () => closeConfirm(true);
+  $("btnConfirmNo").onclick = () => closeConfirm(false);
+
+  // ---------- Envio (passa sempre pela lista de comandos permitidos) ----------
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  function send(frame, { label = "", confirm = false } = {}) {
+    const job = async () => {
+      const check = C.checkAllowed(frame);
+      $("nextHex").textContent = C.toHex(frame) + (label ? `   (${label})` : "");
+      if (!check.ok) { log("BLOQ", `${C.toHex(frame)} — ${check.reason}`); return false; }
+      if (!state.connected || !state.txChar) { log("BLOQ", `${C.toHex(frame)} — sem ligação`); return false; }
+      log("INFO", `a enviar ${C.toHex(frame)}${label ? " — " + label : ""}`);
+      if (confirm) {
+        const yes = await askConfirm(label || "Enviar esta trama?", frame);
+        if (!yes) { log("INFO", `cancelado pelo utilizador: ${C.toHex(frame)}`); return false; }
+        const recheck = C.checkAllowed(frame); // volta a verificar antes de escrever
+        if (!recheck.ok || !state.connected) { log("BLOQ", `${C.toHex(frame)} — ${recheck.reason || "sem ligação"}`); return false; }
+      }
+      try {
+        for (let i = 0; i < frame.length; i += C.CHUNK) {
+          if (i > 0) await sleep(C.CHUNK_DELAY_MS); // 100 ms entre pedaços de 20 bytes
+          const chunk = frame.slice(i, i + C.CHUNK);
+          if (state.writeWithResponse) await state.txChar.writeValueWithResponse(chunk);
+          else await state.txChar.writeValueWithoutResponse(chunk);
+        }
+        log("TX", C.toHex(frame) + (label ? `  — ${label}` : ""));
+        await sleep(C.CHUNK_DELAY_MS); // 100 ms entre tramas
+        return true;
+      } catch (e) {
+        log("AVISO", `falha ao escrever: ${e.message}`);
+        return false;
+      }
+    };
+    const p = state.sendChain.then(job, job);
+    state.sendChain = p.catch(() => {});
+    return p;
+  }
+
+  // ---------- Bloqueio ----------
+  function lock(reason) {
+    state.locked = true; state.lockReason = reason;
+    $("lockBanner").textContent = `Envios bloqueados: ${reason} Desligue e volte a ligar para desbloquear.`;
+    $("lockBanner").classList.remove("hidden");
+    log("AVISO", `BLOQUEADO — ${reason}`);
+    refreshUi();
+  }
+  function unlock() { state.locked = false; state.lockReason = ""; $("lockBanner").classList.add("hidden"); }
+
+  function powerMsg(kind, text) {
+    const el = $("powerMsg");
+    el.className = `banner ${kind}`;
+    el.textContent = text;
+  }
+
+  // ---------- UI de estado ----------
+  function renderBars(el, level) {
+    el.innerHTML = "";
+    if (level == null) return;
+    for (let i = 1; i <= 6; i++) { const s = document.createElement("span"); if (i <= level) s.className = "on"; el.appendChild(s); }
+  }
+  function renderStatus(p) {
+    const info = C.MODES[p.mode];
+    $("mMode").textContent = info ? info.name : `0x${p.mode.toString(16)}`;
+    if (!p.complete) return;
+    $("mValueLabel").textContent = info.kind === "power" ? "Potência" : info.kind === "voltage" ? "Voltagem" : "Temperatura";
+    $("mValue").textContent = p.valueText;
+    $("mRes").textContent = `${p.ohms.toFixed(2)} Ω`;
+    $("mPuffs").textContent = String(p.puffs).padStart(6, "0");
+    $("mBat1").textContent = p.bat1 <= 6 ? `${p.bat1}/6` : `0x${p.bat1.toString(16)}`;
+    renderBars($("bars1"), p.bat1 <= 6 ? p.bat1 : null);
+    $("mBat2").textContent = p.bat2 === null ? "ausente" : (p.bat2 <= 6 ? `${p.bat2}/6` : `0x${p.bat2.toString(16)}`);
+    renderBars($("bars2"), p.bat2 !== null && p.bat2 <= 6 ? p.bat2 : null);
+    $("lastFrameInfo").textContent = `Última trama de estado: ${p.cmd === 3 ? "resposta" : "mudança"} 0x${p.sub.toString(16).padStart(2, "0")} — CRC no fim ${p.crcOk ? "confere" : "não confere (formato de receção não confirmado)"}.`;
+  }
+
+  function currentPowerStatus() {
+    const m = state.activeMode;
+    if (!(m >= 2 && m <= 7)) return null;
+    const s = state.statusByMode[m];
+    return s && s.complete ? s : null;
+  }
+
+  function refreshUi() {
+    const c = state.connected;
+    $("btnConnect").disabled = c;
+    $("btnDisconnect").disabled = !c;
+    $("btnRefresh").disabled = !c;
+    $("btnReadActive").disabled = !c || !C.MODES[state.activeMode];
+    document.querySelectorAll("#advReads button").forEach(b => b.disabled = !c);
+    const canPower = c && !state.locked && !state.pendingSet && !!currentPowerStatus();
+    ["btnMinus", "btnPlus", "btnSetWatts"].forEach(id => $(id).disabled = !canPower);
+    const pill = $("connState");
+    if (!c) { pill.textContent = "desligado"; pill.className = "status-pill pill-off"; }
+    else if (state.locked) { pill.textContent = "ligado — bloqueado"; pill.className = "status-pill pill-lock"; }
+    else { pill.textContent = "ligado"; pill.className = "status-pill pill-on"; }
+  }
+
+  // ---------- Receção ----------
+  function onNotify(ev) {
+    const v = ev.target.value;
+    const f = new Uint8Array(v.buffer, v.byteOffset, v.byteLength).slice();
+    const p = C.parseFrame(f);
+    let summary = p.kind;
+    if (p.kind === "status") summary = `estado modo 0x${p.mode.toString(16).padStart(2, "0")}${p.complete ? ` ${p.valueText}, ${p.ohms.toFixed(2)} Ω, puffs ${p.puffs}, bat ${p.bat1}/${p.bat2 === null ? "—" : p.bat2}` : " (curta)"}`;
+    if (p.kind === "activeMode") summary = `modo ativo 0x${p.mode.toString(16).padStart(2, "0")}`;
+    if (p.kind === "verifyCode") summary = `pedido de verificação, código ${p.digits.join("")}`;
+    log("RX", `${C.toHex(f)}  — ${summary}`);
+
+    if (p.kind === "status") {
+      state.statusByMode[p.mode] = p;
+      if (p.cmd === 0x07 || state.activeMode == null) state.activeMode = p.mode;
+      if (p.mode === state.activeMode) renderStatus(p);
+      checkPendingSet(p);
+    } else if (p.kind === "activeMode") {
+      if (p.modeKnown) {
+        state.activeMode = p.mode;
+        $("mMode").textContent = C.MODES[p.mode].name;
+        send(C.readRequestFor(p.mode), { label: "ler parâmetros do modo ativo" });
+      } else log("AVISO", `modo ativo desconhecido 0x${p.mode.toString(16)}`);
+    } else if (p.kind === "verifyCode") {
+      showVerify(p);
+    } else if (p.kind === "verifyCancel") {
+      $("verifyBox").classList.add("hidden");
+      log("INFO", "o mod cancelou a verificação (f80000ff)");
+    }
+    refreshUi();
+  }
+
+  // ---------- Verificação ----------
+  function showVerify(p) {
+    $("verifyDigits").textContent = p.valid ? p.digits.join("") : p.digits.map(d => "0x" + d.toString(16)).join(" ");
+    $("verifyBox").classList.remove("hidden");
+    $("verifyBox").scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+  $("btnVerifyOk").onclick = async () => {
+    $("verifyBox").classList.add("hidden");
+    await send(C.fromHex("F600000000000000"), { label: "verificação: aceitar" });
+  };
+  $("btnVerifyNo").onclick = async () => {
+    $("verifyBox").classList.add("hidden");
+    await send(C.fromHex("F6000000000000FF"), { label: "verificação: recusar" });
+  };
+
+  // ---------- Mudança de potência ----------
+  async function requestWatts(target) {
+    const s = currentPowerStatus();
+    if (!state.connected) return powerMsg("bad", "Sem ligação.");
+    if (state.locked) return powerMsg("bad", "Envios bloqueados. Volte a ligar.");
+    if (state.pendingSet) return powerMsg("warn", "Ainda à espera da confirmação do envio anterior.");
+    if (!s) return powerMsg("bad", "O modo ativo não é de potência (02–07) ou ainda não há leitura do valor atual.");
+    if (!Number.isInteger(target)) return powerMsg("bad", "Indique um número inteiro de watts.");
+    if (target < C.WATTS_MIN || target > C.WATTS_MAX) { log("BLOQ", `${target} W fora de ${C.WATTS_MIN}–${C.WATTS_MAX} W`); return powerMsg("bad", `Bloqueado: ${target} W está fora de ${C.WATTS_MIN}–${C.WATTS_MAX} W.`); }
+    const diff = Math.abs(target - s.watts);
+    if (diff > C.MAX_STEP) { log("BLOQ", `diferença de ${diff} W (> ${C.MAX_STEP} W) entre ${s.watts} e ${target}`); return powerMsg("bad", `Bloqueado: ${s.watts} → ${target} W é uma diferença de ${diff} W. Máximo ${C.MAX_STEP} W por envio.`); }
+    if (diff === 0) return powerMsg("warn", `O mod já está em ${target} W.`);
+
+    const mode = state.activeMode;
+    const frame = C.buildPowerFrame(mode, target);
+    const ok = await send(frame, { label: `${C.MODES[mode].name}: ${s.watts} W → ${target} W`, confirm: true });
+    if (!ok) return;
+    state.pendingSet = { mode, target, timer: null };
+    powerMsg("warn", `Enviado ${target} W. A confirmar com o mod…`);
+    refreshUi();
+    await sleep(300);
+    const readOk = await send(C.readRequestFor(mode), { label: "confirmar valor após envio" });
+    if (!readOk) { state.pendingSet = null; lock("não foi possível pedir o estado depois do envio."); return; }
+    state.pendingSet.timer = setTimeout(() => {
+      if (!state.pendingSet) return;
+      state.pendingSet = null;
+      powerMsg("bad", "O mod não respondeu ao pedido de estado.");
+      lock("o mod não confirmou o valor em 4 s.");
+    }, 4000);
+  }
+  function checkPendingSet(p) {
+    const ps = state.pendingSet;
+    // Aceita a resposta 03 00 00 1X (prevista) ou 03 00 00 0X (observada no mod real), nunca 07 (mudança espontânea).
+    if (!ps || !p.isReply || p.mode !== ps.mode || !p.complete) return;
+    clearTimeout(ps.timer);
+    state.pendingSet = null;
+    if (p.watts === ps.target) {
+      powerMsg("ok", `Confirmado pelo mod: ${p.watts} W.`);
+      log("INFO", `confirmado: o mod reporta ${p.watts} W`);
+    } else {
+      powerMsg("bad", `Pedido ${ps.target} W, mas o mod devolveu ${p.watts} W.`);
+      lock(`valor devolvido (${p.watts} W) diferente do pedido (${ps.target} W).`);
+    }
+    refreshUi();
+  }
+  $("btnMinus").onclick = () => { const s = currentPowerStatus(); if (s) requestWatts(s.watts - 1); };
+  $("btnPlus").onclick = () => { const s = currentPowerStatus(); if (s) requestWatts(s.watts + 1); };
+  $("btnSetWatts").onclick = () => {
+    const raw = $("inWatts").value.trim();
+    const n = raw === "" ? NaN : Number(raw);
+    requestWatts(n);
+  };
+
+  // ---------- Leituras ----------
+  $("btnRefresh").onclick = async () => {
+    await send(C.fromHex("02000000"), { label: "pedir estado" });
+    await send(C.fromHex("36000027"), { label: "pedir modo ativo" });
+  };
+  $("btnReadActive").onclick = () => { if (C.MODES[state.activeMode]) send(C.readRequestFor(state.activeMode), { label: "ler parâmetros do modo ativo" }); };
+  for (const m of Object.keys(C.MODES).map(Number)) {
+    const b = document.createElement("button");
+    b.textContent = `${C.toHex(C.readRequestFor(m), "")} · ${C.MODES[m].name}`;
+    b.disabled = true;
+    b.onclick = () => send(C.readRequestFor(m), { label: `ler parâmetros: ${C.MODES[m].name}` });
+    $("advReads").appendChild(b);
+  }
+
+  // ---------- Ligação ----------
+  function onDisconnected() {
+    state.connected = false; state.txChar = null; state.rxChar = null;
+    if (state.pendingSet) { clearTimeout(state.pendingSet.timer); state.pendingSet = null; }
+    closeConfirm(false);
+    log("INFO", "desligado");
+    refreshUi();
+  }
+  $("btnConnect").onclick = async () => {
+    try {
+      const opts = $("chkAll").checked
+        ? { acceptAllDevices: true, optionalServices: [C.NUS_SERVICE] }
+        : { filters: [{ services: [C.NUS_SERVICE] }, { manufacturerData: [{ companyIdentifier: C.COMPANY_ID }] }], optionalServices: [C.NUS_SERVICE] };
+      const device = await navigator.bluetooth.requestDevice(opts);
+      state.device = device;
+      device.removeEventListener("gattserverdisconnected", onDisconnected);
+      device.addEventListener("gattserverdisconnected", onDisconnected);
+      $("devName").textContent = device.name || "(sem nome)";
+      log("INFO", `a ligar a ${device.name || device.id}`);
+      const server = await device.gatt.connect();
+      const svc = await server.getPrimaryService(C.NUS_SERVICE);
+      state.txChar = await svc.getCharacteristic(C.NUS_WRITE);
+      state.rxChar = await svc.getCharacteristic(C.NUS_NOTIFY);
+      state.writeWithResponse = !!state.txChar.properties.write;
+      state.rxChar.addEventListener("characteristicvaluechanged", onNotify);
+      await state.rxChar.startNotifications();
+      state.connected = true;
+      state.activeMode = null; state.statusByMode = {};
+      unlock();
+      log("INFO", `ligado; notificações ativas; escrita ${state.writeWithResponse ? "com" : "sem"} resposta`);
+      refreshUi();
+      await send(C.fromHex("02000000"), { label: "pedir estado" });
+      await send(C.fromHex("36000027"), { label: "pedir modo ativo" });
+    } catch (e) {
+      log("AVISO", `ligação falhou: ${e.message}`);
+      refreshUi();
+    }
+  };
+  $("btnDisconnect").onclick = () => { if (state.device && state.device.gatt.connected) state.device.gatt.disconnect(); };
+
+  // ---------- Log: copiar / limpar / testes ----------
+  $("btnCopy").onclick = async () => {
+    const text = logLines.join("\n");
+    try { await navigator.clipboard.writeText(text); log("INFO", "log copiado"); }
+    catch {
+      const ta = document.createElement("textarea"); ta.value = text; document.body.appendChild(ta); ta.select();
+      document.execCommand("copy"); ta.remove(); log("INFO", "log copiado");
+    }
+  };
+  $("btnClear").onclick = () => { logLines.length = 0; $("log").innerHTML = ""; };
+  $("btnTests").onclick = () => {
+    const r = runSelfTests();
+    r.forEach(x => log("TESTE", `${x.ok ? "OK  " : "FALHA"} ${x.name}${x.info ? " — " + x.info : ""}`));
+    const bad = r.filter(x => !x.ok).length;
+    log(bad ? "AVISO" : "INFO", `autotestes: ${r.length - bad}/${r.length} passaram`);
+  };
+
+  if (!("bluetooth" in navigator)) { $("noBt").classList.remove("hidden"); $("btnConnect").disabled = true; }
+  else refreshUi();
+})();
+</script>
+</body>
+</html>

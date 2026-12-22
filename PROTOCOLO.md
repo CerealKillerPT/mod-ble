@@ -1,0 +1,349 @@
+# PROTOCOLO.md — Vandy Vape BLE (análise do `vandy-control`)
+
+Data da análise: 2026-12-22
+Fonte: `https://github.com/OctavioCore/vandy-control`, commit `ada48bd` (2 commits, ambos de 2026-12-07).
+Método: análise estática apenas. **Nada foi compilado nem executado.** Os ficheiros originais não foram alterados.
+
+Legenda usada ao longo do documento:
+
+- ✅ **CONFIRMADO**: lido diretamente no código (smali ou Java), com a referência ao ficheiro.
+- ⚠️ **SUPOSIÇÃO**: dedução razoável que o código não prova. Tem de ser verificada no mod real.
+- ❓ **DESCONHECIDO**: o código não diz nada.
+- 🟢 **CONFIRMADO NO MOD REAL**: observado no Jackaroo Dual do utilizador com nRF Connect (2026-12-22). Ver §1.9.
+
+> **Atualização 2026-12-22, com capturas reais:** os UUIDs NUS, o layout da trama de estado e o CRC-16/MODBUS LE nas tramas **recebidas** estão confirmados no mod. A resposta a `02000000` é `03 00 00 MM` (com `MM` = `02`, o código do modo, e não `12`). O mod não pediu verificação. Detalhes em §1.9.
+>
+> **Versão 1.0 da página (2026-12-22):** o utilizador confirmou que **tudo funciona no mod real**: leitura do estado, mudança de watts num só envio (5–188 W, sem passos), leitura do valor de volta e "Encontrar o mod". Resumo do que fica confirmado em §1.10.
+
+Os caminhos `smali/...` e `smali_classes2/...` são relativos a `apktool/` no repositório. O pacote da app é sempre `zz/md/gcl/electronic_cigarette/`, que omito abaixo.
+
+---
+
+## 0. Resumo executivo
+
+1. O `vandy-control` **não é uma app escrita de raiz**. É o APK oficial *Vandy 1.6.1* (descarregado do APKPure), descompilado com apktool para smali e modificado: tem um servidor falso local, menos ecrãs e correções para Android 12+.
+2. O protocolo BLE é o **Nordic UART Service (NUS)**: comandos curtos em hexadecimal, alguns com **CRC-16/MODBUS**. **Não há cifra.** A única "autenticação" é um código de 4 dígitos que o próprio mod envia **em claro** pela ligação BLE.
+3. A app **não conhece nenhum modelo pelo nome** e não reconhece o Jackaroo Dual. A lista de modelos vinha do servidor (agora morto). No modo offline, aceita qualquer equipamento que anuncie o marcador `ff8888`.
+4. O código **não tem temas nem envio de imagens**. O firmware é atualizado por **Nordic DFU** depois do comando `0e00004f5441` ("OTA" em ASCII).
+5. Não encontrei **nenhum comando de disparo remoto**. Há comandos de **escrita** (potência, modo, curvas, temperatura, voltagem) e o comando de entrada em OTA. Esses comandos têm de ficar fora da v1.
+6. O repositório **não tem licença** e contém código da Vandy Vape protegido por direitos de autor (ver §0.3).
+
+---
+
+## FASE 0 — Análise do projeto existente
+
+### 0.1 Estrutura do repositório ✅
+
+| Pasta / ficheiro | Conteúdo |
+|---|---|
+| `apktool/` | Árvore do APK oficial descodificada (~8 500 ficheiros smali, 949 recursos). É a "fonte" que compila. |
+| `apktool/apktool.yml` | `apkFileName: Vandy_1.6.1_APKPure.apk`, `versionName 1.7.6`, `minSdk 21`, `targetSdk 33`. |
+| `inject/.../offline/*.java` | 4 classes Java novas (li todas na íntegra): `OfflineMockInterceptor`, `OfflineFileUtil`, `CrashReporter`, `DeviceIdUtil`. |
+| `.github/workflows/release.yml` | CI que compila e assina com segredos do repositório e publica uma Release. |
+| `apk/` | **Não existe.** |
+| `temas/` | **Não existe.** |
+| `reference/jadx/` | Está no `.gitignore`, por isso não vem no clone. |
+
+Consequência para a Fase 1: como não há APK em `apk/`, **não usei o JADX** (de qualquer forma, não está instalado nesta máquina). Analisei o smali do `vandy-control`, como pediste.
+
+### 0.2 O código é seguro? Que permissões pede?
+
+**Código novo (Java em `inject/`)** ✅: li as 4 classes e não encontrei nada malicioso.
+- `OfflineMockInterceptor`: responde localmente a pedidos cujo caminho termina em `.rm` (as 34 APIs antigas). Guarda os dados em `SharedPreferences`. **Os outros pedidos HTTP seguem para a rede** (`chain.proceed`), mas os servidores (`app.vandyvape.com:8088`, `47.106.196.51`) estão mortos.
+- `DeviceIdUtil`: faz parsing protegido do anúncio BLE (ver §1.6).
+- `OfflineFileUtil`: copia um ficheiro escolhido pelo utilizador para `cache/dfu/firmware_*.zip`. **Serve para carregar firmware local** (é usado por `UpdateFileActivity`).
+- `CrashReporter`: quando a app falha, escreve o stack trace em `files/`, em `Download/vandy_crash.log` e **na área de transferência**. É uma pequena fuga de privacidade, mas não é malicioso.
+
+**Código herdado (smali do APK oficial)** ⚠️: não auditei os ~8 500 ficheiros, que incluem bibliotecas de terceiros (Glide, RxJava, Retrofit, ViseBle, Nordic DFU, Firebase, Facebook, Umeng, ZXing). A origem é um **mirror de terceiros (APKPure)**, e não consigo verificar se esse APK base é idêntico ao da Play Store. Os problemas concretos que encontrei:
+
+| Problema | Onde | Gravidade |
+|---|---|---|
+| `DfuService` declarado `android:exported="true"` **sem permissão**. Qualquer app instalada pode chamar o serviço de atualização de firmware. | `AndroidManifest.xml` | **Alta** (é um caminho para alterar o firmware do mod) |
+| `cleartextTrafficPermitted="true"` global (HTTP sem TLS) | `res/xml/network_security_config.xml` | Média |
+| WebView com `addJavascriptInterface("imagelistner")` a carregar HTML vindo de `http://` | `main/device/UpdateDetailsActivity.smali` | Média (o servidor está morto, mas o código continua lá) |
+| Chaves antigas no APK (Google Maps, Facebook App ID). Não as reproduzo aqui. | `res/values/strings.xml` | Baixa (o README admite) |
+| O código de firmware/DFU continua presente; só foram removidos os botões da interface | `UpdateDetailsActivity`, `UpdateFileActivity`, `util/dfu/DfuService`, `no/nordicsemi/...` | **Alta** face às tuas regras |
+
+**Permissões** ✅ (`apktool/AndroidManifest.xml`). Muitas são herdadas e desnecessárias:
+
+- **Necessárias para BLE:** `BLUETOOTH`/`BLUETOOTH_ADMIN` (≤ API 30), `BLUETOOTH_SCAN` (`neverForLocation`), `BLUETOOTH_CONNECT`, `ACCESS_FINE_LOCATION`/`ACCESS_COARSE_LOCATION` (scan em Android ≤ 11).
+- **Úteis:** `POST_NOTIFICATIONS`, `VIBRATE`, `WAKE_LOCK`.
+- **Desnecessárias para controlar o mod:** `INTERNET`, `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE`, `CHANGE_NETWORK_STATE`, `CHANGE_WIFI_STATE`, `CAMERA`, `FLASHLIGHT`, `READ_PHONE_STATE`, `READ/WRITE_EXTERNAL_STORAGE`, `SYSTEM_ALERT_WINDOW`, `SYSTEM_OVERLAY_WINDOW`, `ACCESS_NOTIFICATION_POLICY`, `GET_TASKS`, `RESTART_PACKAGES`, `RECEIVE_BOOT_COMPLETED`, `DISABLE_KEYGUARD`.
+- **Só para apps de sistema** (o Android ignora-as): `BLUETOOTH_PRIVILEGED`, `BROADCAST_PACKAGE_ADDED/CHANGED/INSTALL/REPLACED`.
+
+### 0.3 Licença ✅
+
+- **Não há ficheiro LICENSE.** O único ficheiro de licença é o `LICENSE-junit.txt` da biblioteca JUnit, que vem dentro do APK. Sem licença, aplica-se "todos os direitos reservados" ao que o autor escreveu.
+- O README diz que o APK original é obra da Vandy Vape protegida por direitos de autor, e que o repositório é um *repack* para uso pessoal e não comercial, a retirar se o fabricante se opuser.
+- Implicação prática: usar o `vandy-control` para **estudar o protocolo** e para uso pessoal no teu próprio mod é a utilização que o próprio projeto assume. **Redistribuir** uma app derivada dele (smali da Vandy) é juridicamente frágil. Uma app escrita de raiz que só implemente o protocolo não copia esse código.
+
+### 0.4 Como identifica cada modelo? Reconhece o Jackaroo Dual?
+
+✅ **Não reconhece.** Procurei no código, nos recursos e nos assets por "jackaroo", "dual" e outros nomes de modelos Vandy, sem resultados. A app não tem nenhum nome de modelo embutido.
+
+O mecanismo original ✅ (`main/device/DeviceAddActivity.smali`, `DeviceAddActivity$1.smali`):
+1. O servidor devolvia um catálogo (`get_device_list.rm`). Cada modelo tinha `modelName`, `minPower`, `maxPower`, `minVoltage`, `maxVoltage`, `imgUrl` e **`identification`**, uma lista de substrings separadas por vírgulas.
+2. Durante o scan BLE, para cada equipamento **com nome**, a app converte o *scan record* em hex e extrai um ID de 32 caracteres hex (16 bytes) a seguir a `ff8888` (§1.6).
+3. O equipamento aparece na lista se esse ID **contiver** uma das substrings `identification` do modelo escolhido.
+
+No `vandy-control` ✅ (`OfflineMockInterceptor.catalog()`): o catálogo falso tem **um único modelo**, "Vandy Vape Device", com `identification = ""`, 5–200 W e 0–8,5 V. Como `"".split(",")` dá `[""]` e qualquer string contém `""`, **qualquer equipamento com `ff8888` é aceite** e não há distinção de modelo.
+
+### 0.5 Como trata os temas e o firmware?
+
+- **Temas** ✅: não existem no código. Não encontrei referências a temas, imagens de ecrã, `.bmp`, RGB565 ou logótipos ligadas ao BLE. ⚠️ Se o Jackaroo Dual suporta temas, isso indica que usava **uma versão mais recente da app oficial** do que a 1.6.1, com comandos que este código não tem.
+- **Firmware** ✅: ver §1.8. Resumindo: comando `0e00004f5441` → o mod entra em bootloader → **Nordic DFU** com um `.zip`. O `vandy-control` removeu os botões, mas **o código continua no APK**. Além disso, `UpdateFileActivity` + `OfflineFileUtil` permitem escolher um `.zip` local (não encontrei nenhum ecrã que abra `UpdateFileActivity`) e o `DfuService` está exportado.
+
+### 0.6 O que falta para suportar o Jackaroo Dual (usando o vandy-control como base)
+
+| # | O que falta | Tipo |
+|---|---|---|
+| 1 | ~~Confirmar o serviço NUS `6e400001-…`~~ 🟢 confirmado. **Falta** confirmar o marcador `ff8888` no anúncio. | Verificação no mod |
+| 2 | Obter o valor `identification` real do Jackaroo Dual (estava no servidor morto) ou identificá-lo pelo ID do anúncio. 🟢 O nome BLE pode ser personalizado pelo utilizador, por isso **não serve** para identificar o modelo. | Dados em falta |
+| 3 | ~~Confirmar o layout da trama de estado~~ 🟢 confirmado com a resposta a `02000000`, incluindo as duas baterias (§1.9). **Falta** ver o valor `0xAA` com uma só bateria e a resposta a `0200001X`. | Verificação |
+| 4 | Limites reais do modelo (potência, temperatura, voltagem). O mock usa 5–200 W genéricos. | Dados em falta |
+| 5 | Temas: não há nada no código. Seria preciso o APK oficial mais recente (o que o Jackaroo usava) e analisá-lo. | Fonte em falta |
+| 6 | Neutralizar a escrita de firmware (DFU, `0e00004f5441`, `DfuService` exportado), retirar permissões a mais e bloquear todos os comandos de escrita na v1. | Trabalho de limpeza |
+| 7 | Corrigir o bug do CRC para valores < 0x100 (§1.3), se algum dia for preciso enviar comandos com CRC. | Bug |
+
+---
+
+## FASE 1 — Protocolo
+
+### 1.1 GATT / UUIDs ✅
+
+Fonte: `smali_classes2/.../util/BLEInstructions.smali` (UUID1..3). Uso em `DeviceAddActivity.smali` e `main/DeviceFragment.smali` (`bindChannel`).
+
+| Papel | UUID | Propriedade usada |
+|---|---|---|
+| Serviço | `6e400001-b5a3-f393-e0a9-e50e24dcca9e` | — |
+| Escrita (app → mod) | `6e400002-b5a3-f393-e0a9-e50e24dcca9e` | `PROPERTY_WRITE` |
+| Notificações (mod → app) | `6e400003-b5a3-f393-e0a9-e50e24dcca9e` | `PROPERTY_NOTIFY` |
+
+São os UUIDs padrão do **Nordic UART Service** (chip nRF da Nordic, o que bate certo com o uso de Nordic DFU).
+
+🟢 **No mod real:** o serviço `6e400001` existe. `6e400002` aceita **Write** e **Write Without Response** (nRF Connect mostra `[W WNR]`) e `6e400003` faz **Notify** (`[N]`). O nome BLE do mod é personalizado e não identifica o modelo.
+
+Biblioteca BLE: `com.vise.baseble` (ViseBle). `BluetoothDeviceManager.write()` divide cada comando em **pedaços de 20 bytes** e envia-os com **100 ms** de intervalo ✅ (`splitPacketFor20Byte`, `send`, `postDelayed 0x64`).
+
+### 1.2 Formato geral das tramas
+
+✅ Os comandos são strings hex convertidas em bytes (`HexUtil.decodeHex`). O padrão observado é:
+
+```
+[CMD 1 byte] [00] [00] [SUB 1 byte] [payload …] [CRC16 2 bytes, só em alguns comandos]
+```
+
+- Os comandos curtos de leitura (`02000000`, `36000027`, `30000000`, …) são enviados **sem CRC** ✅.
+- `sendPower` (definir potência) envia `0400000M` + valor + `00…00` (13 bytes de zeros) + **CRC** ✅ (`ControlDevice1Fragment.smali`, `sendPower`).
+- `postCurve` **calcula o CRC mas não o junta** à trama: só o escreve no log ✅. Parece um bug ou um descuido do código original.
+- Nas notificações de estado, a app ignora os 2 últimos bytes (`substring(8, len-4)`) ✅. A app original **nunca verifica o CRC do que recebe**.
+- 🟢 **No mod real**, as tramas recebidas terminam com **CRC-16/MODBUS em little-endian**, calculado sobre todos os bytes anteriores. Verificado nas tramas `03…` (`A5 E9`) e `31…` (`D0 E8`), ambas com **20 bytes**.
+
+### 1.3 Checksum ✅ (CRC-16/MODBUS)
+
+Fonte: `smali_classes2/.../util/MyUtil.smali` → `Make_CRC([B)`.
+
+- Valor inicial `0xFFFF`, polinómio refletido `0xA001`, sem XOR final: é o **CRC-16/MODBUS**.
+- Saída: string hex **little-endian** (byte baixo primeiro), junta ao fim da trama.
+- **Bug** ✅: quando o CRC < `0x100`, `toHexString` devolve 2 caracteres e o código produz `"0"+c[1]+"0"+c[0]`. Por exemplo, CRC `0x00AB` dá `0b0a` em vez de `ab00`. Quando o CRC < `0x10`, devolve 1 carácter sem formatação. Uma app nova deve gerar sempre 2 bytes LE corretos. ⚠️ Não sei se o firmware aceita a forma errada.
+- Existe também `util/crc/CrcheckUtil.smali` (CRC-16 por tabela e `hexStringToBytes`), mas só `hexStringToBytes` é usado nos caminhos BLE.
+
+### 1.4 Cifra / autenticação ✅
+
+- **Não há cifra.** Não encontrei AES, XOR nem chaves nos caminhos BLE, e não há bonding/pairing explícito.
+- **"Verificação" do equipamento** (`main/device/DeviceVerificationActivity*.smali`):
+  1. A app escreve `fc`.
+  2. O mod mostra um código no ecrã ⚠️ (é o que a UI sugere) e **envia-o por notificação**: `fd 00 00 d1 d2 d3 d4 …`, com cada dígito num byte (`0x00`–`0x09`). A app guarda `hex[6..14]`.
+  3. O utilizador escreve os 4 dígitos. A app compara **localmente** `"0"+dígito` com o que recebeu.
+  4. Se o código estiver certo, escreve `F600000000000000` (aceitar). À 3.ª falha escreve `F6000000000000ff` (sair). Quando o tempo esgota, escreve `F6000000000000FE`.
+  5. Se o mod enviar `f80000ff`, a app fecha o ecrã (cancelado no mod ⚠️).
+- Conclusão: o código viaja em claro. **Isto não é segurança**, é só uma confirmação de que o utilizador tem o mod na mão.
+- 🟢 **No mod real**, a verificação **não foi pedida**: o mod respondeu a `02000000` diretamente. ⚠️ Talvez só seja pedida na primeira associação, ou noutro firmware.
+
+### 1.5 Comandos e respostas
+
+#### Leitura (seguros para a v1) ✅
+
+| Envio (hex) | Significado | Resposta esperada | Fonte |
+|---|---|---|---|
+| `02000000` | Pedir estado / modo atual (enviado ao abrir "Control") | `03 00 00 MM …` ou `07 00 00 MM …`. 🟢 No mod real: `03 00 00 02 …`, trama de estado completa com 20 bytes | `ControlDeviceActivity.initView` |
+| `36000027` | Pedir o modo ativo | `37 00 00 MM` → a app pede de seguida os parâmetros desse modo | `ControlDevice1Fragment` (`firstGet`, `showDeviceNotifyData`) |
+| `02000011` | Pedir parâmetros do modo **Voltagem** | `03 00 00 11 …` | `ControlDevice3Fragment` |
+| `02000012`…`02000017` | Pedir parâmetros dos modos de **potência** Normal, S, H, DL, MTL, App | `03 00 00 12`…`17 …` | `ControlDevice1Fragment.postOne` |
+| `02000018`…`0200001A` | Pedir parâmetros dos modos de **temperatura** | `03 00 00 18`…`1A …` | `ControlDevice2Fragment` |
+| `380000` | Pedido periódico ao ligar ⚠️ (talvez um *ping*) | `39 00 00 …` (verificado mas ignorado) | `MainActivity.HH`, `DeviceFragment` |
+
+Códigos de modo `MM` ✅ (`ControlDeviceActivity.initModel` + `postOne`):
+
+| MM | Separador | Submodo |
+|---|---|---|
+| `01` | Voltage | — |
+| `02` | Power | Normal |
+| `03` | Power | S (soft) ⚠️ significado do nome |
+| `04` | Power | H (hard) ⚠️ |
+| `05` | Power | DL |
+| `06` | Power | MTL |
+| `07` | Power | App (curva personalizada) |
+| `08`, `09`, `0a` | Temperature | ❓ provavelmente Ni/Ti/SS (o código não nomeia) |
+
+`07 00 00 MM` chega também **sem ser pedido** quando o modo muda ⚠️ (por exemplo, quando o utilizador muda o modo no próprio mod).
+
+#### Trama de estado (resposta `03 00 00 SUB` / `07 00 00 0M`) ✅
+
+Layout por índice de byte. Fonte: `ControlDevice1/2/3Fragment.smali` (`fillPower` e equivalentes). Os 3 separadores usam as mesmas posições a partir do byte 9.
+
+| Bytes | Campo | Codificação | Notas |
+|---|---|---|---|
+| 0 | CMD | `03` resposta, `07` mudança | |
+| 1–2 | `00 00` | | |
+| 3 | SUB | 🟢 resposta a `02000000`: **código do modo** `01`–`0A` (visto `02`). ⚠️ resposta a `0200001X`: o código sugere `11`–`1A`, mas ainda não foi observado. `07`: `01`–`0A` | Corrigido: o PROTOCOLO.md original dava a entender que a resposta usava sempre `1X` |
+| 4–5 | Valor principal | u16 **LE** | **Potência:** watts inteiros. 🟢 `32 00` = 50 W. **Voltagem:** valor/100 = V. **Temperatura:** 12 bits = `(byte5 & 0x0F)<<8 \| byte4`; nibble alto do byte 5 = `8` → **°F** (barra 200–600), outro valor → **°C** (barra com amplitude 215 ⚠️ provavelmente 100–315) |
+| 6–8 | ❓ | — | a app não lê estes bytes na trama de estado. 🟢 No mod real: `00 00 00` |
+| 9–10 | Resistência | u16 LE, /100 = Ω | `moneyFormat` divide por 100. 🟢 `E7 03` = 999 → **9,99 Ω** = "sem atomizador" (valor sentinela ⚠️) |
+| 11–13 | Contador de puffs | u24 LE | mostrado como `PUFF 000000`. 🟢 `C2 32 01` = **78530** |
+| 14 | Bateria 1 | nível **0–6** (barras) | `batterySet`. 🟢 `03` = meio cheia |
+| 15 | Bateria 2 | nível 0–6, ou **`0xAA` = não há 2.ª bateria** | relevante para o **Dual**. 🟢 `06` = cheia. ⚠️ `0xAA` ainda não observado |
+| 16…(n-3) | Dados de curva (modos de potência, 1.ª leitura) | 1 byte por ponto ⚠️ | `reSetLine`. 🟢 Na resposta a `02000000`: só `00 00` (bytes 16–17) |
+| n-2…n-1 | CRC-16/MODBUS LE | — | 🟢 confirmado (`A5 E9`). A app original descarta sem verificar |
+
+#### "Encontrar o mod" ✅ (`main/device/FindDeviceActivity.smali`)
+
+| Envio | Significado |
+|---|---|
+| `30000000` | O mod **toca um som** (a UI mostra "Playing Sound") |
+| `300000ff` | Cancelar o som |
+| Notificação `330000ff` | O som parou no mod (a app volta a "Click To Play Sound") |
+
+- O ecrã tem também um temporizador (15 s a 15 min, `showTime`). ⚠️ Parece ser para lembretes/anti-perda do lado da app; não encontrei esse valor a ser enviado ao mod.
+- ⚠️ **Não sei se o Jackaroo Dual tem besouro/vibrador.** Se não tiver, o mod pode ignorar o comando.
+- É um comando de **escrita**, mas não toca na potência nem no disparo. Fica para a fase "encontrar o mod", como pediste.
+
+#### Escrita (NÃO implementar na v1)
+
+| Envio | Significado | Fonte |
+|---|---|---|
+| `0400000M` + valor + zeros + CRC | Definir potência/valor do modo `M` (`01` voltagem, `02`–`07` potência, `08`–`0a` temperatura). 🟢 **Potência confirmada no mod real** (§1.9 C) | `sendPower`, `ControlDevice2/3Fragment` |
+| `0300001X`, `0700000X` (enviados pela app) | ⚠️ selecionar ou confirmar um modo | `ControlDevice1/2Fragment` (`OnClick`) |
+| `120000`, `180000`, `1E0000`, `240000`, `2A0000` + pontos | ⚠️ gravar curvas (S/H/DL/MTL/App) | `ControlDevice1Fragment` (`postCurve`, `sendLine`) |
+| `140000`, `1A0000`, `200000`, `260000`, `2c0000` | ⚠️ ler ou repor curvas por modo | `ControlDevice1Fragment` |
+| `3600008A` | ❓ definida em `BLEInstructions`, nunca usada | |
+| `F6…` | Aceitar / sair / timeout da verificação | §1.4 |
+| **`0e00004f5441`** | **Entrar em modo OTA/bootloader** (`4f 54 41` = "OTA") | `UpdateDetailsActivity` |
+
+**Disparo remoto:** ✅ não encontrei nenhum comando, botão ou texto ("fire", "puff on", etc.) que acione a resistência à distância. O "PUFF" que aparece é só o contador de puffs.
+
+### 1.6 Anúncio BLE / identificação ✅
+
+Fonte: `inject/.../DeviceIdUtil.java`, `main/device/f/UpdateDeviceFragment.smali`.
+
+- A app procura `ff8888` no *scan record* em hex. ⚠️ É o tipo AD `0xFF` (Manufacturer Specific Data) com o *company ID* `0x8888` (bytes `88 88`). A procura é feita por texto, por isso podia coincidir por acaso noutra parte do anúncio.
+- **ID do equipamento** = `"8888"` + os 28 caracteres hex seguintes = 16 bytes.
+- **Número de série** = últimos 8 caracteres hex (4 bytes) desse ID.
+- Só são considerados equipamentos que anunciam um **nome** (`getName()` não vazio).
+
+### 1.7 Temas
+
+✅ Não há pasta `temas/` e o código não tem nenhum mecanismo de temas. Por isso não posso indicar formato, cabeçalho, dimensões ou modelo de destino, nem dizer se os temas usam o mesmo canal do firmware. Para isso seria preciso:
+- os ficheiros de tema (se os tiveres), e/ou
+- o APK oficial **mais recente** que suportava o Jackaroo Dual (colocado em `apk/` para eu descompilar com JADX, sem o executar).
+
+### 1.8 Firmware (só para documentar: não implementar) ✅
+
+Fonte: `main/device/UpdateDetailsActivity.smali`, `util/dfu/DfuService.smali`, `no/nordicsemi/android/dfu/*`.
+
+1. A app escreve `0e00004f5441` no canal NUS e o mod reinicia em bootloader ⚠️.
+2. Usa `DfuServiceInitiator` (Nordic) com `setKeepBond`, `setForceDfu`, PRN ativo e `setZip(<ficheiro .zip>)`.
+3. O `.zip` vinha do servidor (`FileUrl`) ou, no repack, de um ficheiro local (`ACTION_GET_CONTENT`, `*/*`, depois `OfflineFileUtil.copyToCache`).
+
+**Os temas e o firmware usam o mesmo mecanismo?** ❓ Não há temas no código, por isso não dá para comparar. ⚠️ Se uma versão mais recente enviar temas por DFU ou por um modo OTA semelhante, o envio de um tema teria um **risco comparável a uma atualização de firmware** (equipamento inutilizado se o ficheiro for incompatível). Por isso não envio temas sem a tua confirmação explícita do risco e da compatibilidade.
+
+### 1.9 Capturas reais (Jackaroo Dual, nRF Connect, 2026-12-22) 🟢
+
+**A) Resposta a `02000000`** (20 bytes). No ecrã do mod: modo Watts, 50 W, 9,99 Ω (sem atomizador), PUFF 78530, bateria 1 meio cheia, bateria 2 cheia.
+
+```
+03 00 00 02 | 32 00 | 00 00 00 | E7 03 | C2 32 01 | 03 | 06 | 00 00 | A5 E9
+cmd     modo  50 W    ?           9,99 Ω  78530      b1   b2   ?       CRC LE
+```
+
+| Campo | Bytes | Valor descodificado | Ecrã do mod |
+|---|---|---|---|
+| Modo | 3 = `02` | Potência — Normal | Watts ✔ |
+| Potência | 4–5 = `32 00` | 50 W | 50 W ✔ |
+| Resistência | 9–10 = `E7 03` | 9,99 Ω | 9,99 Ω ✔ |
+| Puffs | 11–13 = `C2 32 01` | 78530 | 78530 ✔ |
+| Bateria 1 | 14 = `03` | 3/6 | meio cheia ✔ |
+| Bateria 2 | 15 = `06` | 6/6 | cheia ✔ |
+| CRC | 18–19 = `A5 E9` | CRC-16/MODBUS de 0–17 = `0xE9A5` | válido ✔ |
+
+Esta trama é agora um autoteste da página (`index.html`).
+
+**B) Envio acidental em modo texto.** No nRF Connect foi enviado `02000000` como **texto ASCII** (`30 32 30 30 …`) em vez de bytes. O mod respondeu com 20 bytes:
+
+```
+31 00 00 00 FF 00 00 00 00 00 00 00 00 00 00 00 00 00 D0 E8
+```
+
+- 🟢 O CRC é válido (`0xE8D0`).
+- ⚠️ O primeiro byte enviado, `0x30`, é o **opcode de "Encontrar o mod"** (`30000000` = tocar o som, §1.5). A resposta `31` segue o padrão *resposta = comando + 1* (`02→03`, `36→37`, `38→39`, `30→31`). Isto sugere que o mod interpretou a trama como um comando `0x30`, com bytes de parâmetro diferentes de `00 00 00`.
+- ❓ Não se sabe se o mod chegou a tocar o som nem o que significa o `FF` no byte 4.
+- **Cuidado no nRF Connect:** escolha sempre o formato **Byte Array** e não Text. Em texto, um comando de leitura passa a ser um opcode diferente.
+
+**C) Mudança de potência (página `index.html` v1, 2026-12-22).** O utilizador confirmou que a mudança de watts **funciona no mod real**. Fica confirmado:
+
+- 🟢 A trama `04 00 00 0M | PP | 00 ×13 | CRC LE` (20 bytes) é aceite pelo mod. `PP` = watts inteiros num só byte, CRC-16/MODBUS LE.
+- 🟢 Escrever em `6e400002` com resposta (*Write*) funciona.
+- 🟢 Depois do envio, o pedido de estado do modo ativo devolveu o novo valor nos bytes 4–5. Sem isto, a página teria bloqueado os envios.
+- ❓ **Não está registado** qual foi o byte 3 dessa resposta (`02` ou `12`) nem se o mod enviou alguma notificação logo depois do `04`. O log "Copiar log" da página tem esta informação. Juntá-lo aqui quando estiver disponível.
+- ⚠️ Só foi exercido o modo em que o mod estava. Os outros modos de potência (`03`–`07`) usam a mesma trama segundo o código, mas não foram testados.
+
+**D) Encontrar o mod.** 🟢 Confirmado pelo utilizador com a página v1.0: `30000000` faz o mod tocar e `300000ff` para o som. ⚠️ Não há captura hex da resposta, por isso não está documentado se o mod responde `31 …` (como em B) nem se chega a enviar `330000ff` quando o som para sozinho.
+
+**E) Página v1.0: mudança de watts direta.** 🟢 Confirmado pelo utilizador:
+
+- Um só envio `04` muda a potência para **qualquer** valor de 5 a 188 W, mesmo com saltos maiores do que 10 W. Os passos intermédios das versões de desenvolvimento não são necessários.
+- Depois de cada envio, `0200001X` (X = modo ativo) devolve uma trama de estado `03 …` desse modo, com o novo valor nos bytes 4–5. Se não fosse assim, a página teria bloqueado os envios por falta de resposta ou por valor diferente.
+- ❓ Continua sem captura hex o byte 3 dessa resposta (`02` ou `12`). A página aceita os dois.
+
+### 1.10 Resumo do que está confirmado no mod real 🟢
+
+| Item | Estado |
+|---|---|
+| Serviço NUS `6e400001`, escrita `6e400002` (Write / Write Without Response), notificações `6e400003` | 🟢 confirmado |
+| CRC-16/MODBUS em little-endian nas tramas recebidas (`03…`, `31…`) e na trama `04` enviada | 🟢 confirmado |
+| `02000000` → trama de estado `03 00 00 MM` de 20 bytes (layout §1.5) | 🟢 confirmado, com captura |
+| Duas baterias (bytes 14 e 15, níveis 0–6) | 🟢 confirmado, com captura |
+| `36000027` → `37 00 00 MM` (modo ativo) | 🟢 a página depende disto para mostrar os watts; funcionou |
+| `0200001X` → `03 …` do modo X com o valor atual | 🟢 funcionou; byte 3 ❓ |
+| `04 00 00 0M PP 00×13 CRC`, 5–188 W, num só envio | 🟢 confirmado (modo em uso) |
+| `30000000` / `300000ff` (tocar / parar o som) | 🟢 confirmado |
+| Verificação `fd` / `F6…` | 🟢 **não foi pedida** neste mod; código mantido por segurança |
+| `330000ff` (o som parou) | ⚠️ não observado em hex |
+| `0xAA` na bateria 2 (sem 2.ª bateria) | ⚠️ não observado |
+| Modos `03`–`07`, voltagem e temperatura | ⚠️ não testados |
+| Marcador `ff8888` no anúncio | ⚠️ não verificado |
+
+---
+
+## 2. O que fica por confirmar no mod real (tudo só de leitura)
+
+Ver também a tabela §1.10.
+
+1. ~~NUS presente~~ 🟢. Falta: presença do bloco `ff 88 88 …` no anúncio (aparece em nRF Connect → *Raw data* do scan).
+2. ~~Enviar `02000000` e guardar a resposta~~ 🟢 (§1.9 A).
+3. ~~Comparar com a tabela §1.5~~ 🟢. ~~Respostas a `36000027` e `02000012`~~ 🟢 funcionam. Falta só a captura hex da resposta a `02000012`, para saber o byte 3 (`02` ou `12`). Basta "Copiar log" na página.
+4. ~~Ver se o mod pede verificação~~ 🟢 não pediu.
+5. Com uma só bateria: confirmar `0xAA` no byte 15.
+6. Com o som a tocar, esperar que pare sozinho e ver se chega `330000ff` no log.
+
+## 3. Regras que a implementação vai seguir
+
+- Só uso UUIDs e comandos que aparecem neste documento. Não invento nada.
+- **Sem disparo remoto e sem firmware/OTA.** Se adaptar o vandy-control, removo ou desativo `0e00004f5441`, `UpdateDetailsActivity`, `UpdateFileActivity`, `DfuService` e o `exported="true"`.
+- Lista de comandos permitidos na página:
+  - **v1:** `02000000`, `02000011`–`0200001A`, `36000027`, os três `F6…` da verificação e `04 00 00 0M` (M = `02`–`07`, 5–188 W).
+  - **v1.0 (versão publicada):** os mesmos, mais `30000000` e `300000ff` (encontrar o mod). Qualquer valor de 5 a 188 W vai num só envio.
+  - Tudo o resto é bloqueado.
+  - As versões de desenvolvimento estão em `versoes/` (`v1-watts-ok` = primeira página; `v2-passos` = com passos de 10 W). Não são a v1.0.
+- Não envio temas sem a tua confirmação do risco e da compatibilidade.
+- Não altero os ficheiros originais. O clone fica intacto numa pasta temporária.
