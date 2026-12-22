@@ -423,6 +423,21 @@ A proposta mantém o valor principal, o byte 6 e os bytes 7–8 tal como o mod o
 
 ---
 
+### 1.14 Mudança de modo pela página (só WATTS e Volt, em /dev/) 🧪 (2026-12-22)
+
+- **Tramas permitidas:** `04 00 00 02 | W | 13×00 | CRC` (5–188 W) e `04 00 00 01 | V×100 LE | 12×00 | CRC` (0,50–8,00 V). Para 50 W e 3,00 V dão exatamente `… 81 26` e `… de b8`, que são as tramas pedidas pelo utilizador.
+- **TC (`08`/`09`/`0a`) e Bypass (`0b`):** continuam bloqueados em `04`. Só são mostrados.
+- **03–07:** deixaram de ser aceites em `04`.
+- **Origem do valor:** cada trama usa o último estado que o mod enviou desse modo *nesta ligação*. Se não houver, o botão fica inativo.
+- **Quando funciona:** só com o "Modo de testes" ligado e depois de confirmar.
+- **Depois de enviar:** a página pede `02000000`.
+  - Se o mod estiver no modo pedido, compara o valor e bloqueia se for diferente.
+  - Se não estiver, avisa que **o modo não mudou** e lê o valor desse modo com `0200001M`. Bloqueia se o valor for diferente.
+  - Se não houver resposta em 4 s, bloqueia.
+- ❓ **Ainda por confirmar no mod real:** se `04` muda o modo ativo ou só grava o valor do modo.
+
+---
+
 ## 2. O que fica por confirmar no mod real (tudo só de leitura)
 
 Ver também a tabela §1.10.
