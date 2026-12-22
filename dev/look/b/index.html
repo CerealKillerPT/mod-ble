@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="robots" content="noindex">
+<title>Proposta B — Ecrã do mod</title>
+<style>
+/* ----- base comum ----- */
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{display:flex;flex-direction:column;height:100dvh;overflow:hidden;-webkit-tap-highlight-color:transparent;
+  padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+button{font:inherit;color:inherit;cursor:pointer;touch-action:manipulation}
+button:disabled{cursor:not-allowed}
+:focus-visible{outline:3px solid var(--focus,#fff);outline-offset:2px}
+.top{display:flex;align-items:center;gap:8px;padding:8px 12px 4px;min-height:56px}
+.top .info{display:flex;gap:12px;margin-left:auto;font-variant-numeric:tabular-nums;white-space:nowrap}
+.top .info span{display:inline-flex;align-items:center;gap:5px}
+#conn{display:inline-flex;align-items:center;gap:8px;min-height:48px;padding:0 14px;border-radius:24px}
+.dot{width:10px;height:10px;border-radius:50%;flex:none}
+.bat{display:inline-block;width:22px;height:11px;border:2px solid currentColor;border-radius:3px;position:relative;margin-right:1px}
+.bat::after{content:"";position:absolute;right:-5px;top:2px;width:2px;height:3px;background:currentColor;border-radius:0 1px 1px 0}
+.bat i{position:absolute;left:1px;top:1px;bottom:1px;background:currentColor;border-radius:1px;max-width:calc(100% - 2px)}
+#alerts{display:flex;flex-direction:column;gap:6px;padding:0 12px}
+.alert{display:flex;gap:10px;align-items:flex-start;padding:9px 12px;border-radius:10px;line-height:1.3}
+.alert .ai{flex:none;font-size:1.1em;line-height:1.2}
+.center{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;position:relative}
+.bottom{padding:4px 12px 12px;display:flex;flex-direction:column;gap:8px}
+.status{min-height:24px;text-align:center;font-variant-numeric:tabular-nums}
+.row{display:flex;gap:10px;align-items:center}
+#minus,#plus{min-width:72px;min-height:64px}
+.barWrap{flex:1;display:flex;flex-direction:column;gap:2px}
+.barWrap .lims{display:flex;justify-content:space-between;font-size:.8rem;font-variant-numeric:tabular-nums}
+#bar{width:100%;height:48px;margin:0;accent-color:var(--acc)}
+#bar:disabled{opacity:.35;filter:grayscale(1)}
+#barNote{min-height:1.1em;text-align:center;font-size:.85rem}
+#modes{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+#modes button{min-height:52px;padding:0 2px}
+#connectBtn{min-height:64px;width:100%;display:none}
+body[data-conn="off"] #connectBtn,body[data-conn="connecting"] #connectBtn{display:block}
+body[data-conn="off"] .ctl,body[data-conn="connecting"] .ctl{display:none}
+#simBtn{min-height:48px;min-width:48px;padding:0 12px;border-radius:24px}
+.sim{position:fixed;left:0;right:0;bottom:0;max-height:78dvh;overflow:auto;padding:12px 14px 18px;border-radius:16px 16px 0 0;z-index:9;
+  background:#1d1f24;color:#f1f3f5;box-shadow:0 -8px 30px #000a;font:15px/1.35 system-ui,sans-serif}
+.sim.hidden{display:none}
+.simHead{display:flex;align-items:center;justify-content:space-between}
+.simHead button{min-width:48px;min-height:48px;background:none;border:0;color:#f1f3f5;font-size:1.2rem}
+.simLab{margin:10px 0 6px;color:#c1c7cd;font-size:.85rem}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips button{min-height:44px;padding:0 12px;border-radius:22px;border:1px solid #4a4f57;background:#2a2d33;color:#f1f3f5}
+.chips button[aria-pressed="true"]{background:#f1f3f5;color:#111;border-color:#f1f3f5}
+.hidden{display:none!important}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+body{background:#000;color:#ffb000;font:16px/1.3 ui-monospace,"Cascadia Mono","Roboto Mono",Consolas,monospace;--acc:#ffb000;--focus:#fff3d6}
+#conn{background:#000;border:2px solid #ffb000;font-weight:700;text-transform:uppercase;font-size:.9rem;letter-spacing:.04em}
+.dot{background:transparent;border:2px solid #ffb000}
+body[data-conn="on"] .dot{background:#ffb000}
+body[data-conn="connecting"] .dot{animation:pulse 1s steps(2) infinite}
+@keyframes pulse{50%{background:#ffb000}}
+.top .info{font-size:.9rem;font-weight:700}
+.bat{border-radius:0}.bat i{border-radius:0}
+.bat.low{color:#ff5a36}
+.alert{border:2px solid #ffb000;border-radius:0;font-size:.88rem;background:#000}
+.alert.block{background:repeating-linear-gradient(135deg,#2a0800 0 10px,#000 10px 20px);border:3px solid #ff5a36;color:#ffd9cf}
+.alert.block b{color:#ff7a5c;text-transform:uppercase}
+.alert.warn{background:#ffb000;color:#000;border-color:#ffb000}
+.alert.info b{text-transform:uppercase}
+#simBtn{position:absolute;top:2px;right:10px;background:#000;border:2px solid #7a5500;color:#ffb000;font-size:.8rem;border-radius:0;z-index:2}
+.lcd{width:min(92vw,360px);border:2px solid #7a5500;padding:14px 14px 10px;display:flex;flex-direction:column;gap:6px;position:relative;
+  background:radial-gradient(120% 90% at 50% 40%,#140c00,#000 70%)}
+.lcdTop{display:flex;justify-content:space-between;align-items:baseline;font-weight:800;letter-spacing:.08em}
+.lcdTop .mname{font-size:1.05rem}
+.lcdTop .unit{font-size:1.6rem}
+.seg{width:100%;height:auto;display:block}
+.seg .on{fill:#ffb000;transition:fill .12s}
+.seg .off{fill:#2b1c00}
+body[data-blocked="1"] .seg .on{fill:#ff5a36}
+.lcdBot{display:flex;justify-content:space-between;font-size:.9rem;min-height:1.3em;font-weight:700}
+.lcdBot .pend{color:#fff3d6}
+.flash .seg .on{animation:glow .5s}
+@keyframes glow{40%{fill:#fff0c2}}
+.status{text-transform:uppercase;font-size:.85rem;font-weight:700;letter-spacing:.03em}
+.status.ok{color:#ffd36b} .status.bad{color:#ff7a5c} .status.send{color:#fff3d6}
+#minus,#plus{background:#000;border:3px solid #ffb000;border-radius:0;font-size:2.2rem;font-weight:800;color:#ffb000;line-height:1}
+#minus:active:not(:disabled),#plus:active:not(:disabled){background:#ffb000;color:#000}
+#minus:disabled,#plus:disabled{border-color:#4d3500;color:#6b4a00}
+.lims{color:#d99a00;font-weight:700}
+#bar{accent-color:#ffb000}
+#barNote{color:#d99a00;text-transform:uppercase;font-weight:700;font-size:.8rem}
+#modes button{background:#000;border:2px solid #ffb000;border-radius:0;font-weight:800;font-size:.9rem;color:#ffb000;letter-spacing:.04em}
+#modes button[aria-pressed="true"]{background:#ffb000;color:#000}
+#modes button[aria-pressed="true"]::before{content:"▸"}
+#modes button:disabled{border-color:#4d3500;color:#6b4a00} #modes button[aria-pressed="true"]:disabled{background:#6b4a00;color:#000}
+#connectBtn{background:#ffb000;color:#000;border:0;border-radius:0;font-weight:800;font-size:1.1rem;text-transform:uppercase;letter-spacing:.06em}
+#connectBtn:disabled{background:#4d3500}
+
+</style>
+</head>
+<body>
+<header class="top">
+  <button id="conn" type="button"></button>
+  <div class="info"><span id="b1" title="Bateria 1"></span><span id="b2" title="Bateria 2"></span><span id="ohm" title="Resistência"></span></div>
+</header>
+<div id="alerts"></div>
+<main class="center">
+<button id="simBtn" type="button" aria-expanded="false">SIMULAR</button>
+<div class="lcd" id="lcd" aria-live="polite">
+  <div class="lcdTop"><span class="mname" id="mname"></span><span class="unit" id="unit"></span></div>
+  <div id="digits" role="img"></div>
+  <div class="lcdBot"><span id="sub"></span><span class="pend" id="pend"></span></div>
+</div></main>
+<footer class="bottom">
+  <div id="status" class="status" aria-live="polite"></div>
+  <button id="connectBtn" type="button">Ligar ao mod</button>
+  <div class="ctl row">
+    <button id="minus" type="button" aria-label="Menos">−</button>
+    <div class="barWrap"><input id="bar" type="range" aria-label="Valor"><div class="lims"><span id="barMin"></span><span id="barMax"></span></div></div>
+    <button id="plus" type="button" aria-label="Mais">+</button>
+  </div>
+  <div id="barNote" class="ctl"></div>
+  <div id="modes" role="group" aria-label="Modos"></div>
+</footer>
+<script>
+// ===== Simulação comum às propostas de visual (sem Bluetooth) =====
+// Não usa navigator.bluetooth nem o Core da app: só estado em memória para desenhar os ecrãs.
+// Cada página define window.renderValue(d) e tem os ids: conn, b1, b2, ohm, alerts, status,
+// modes, minus, plus, bar, connectBtn, simBtn.
+(() => {
+  const NAMES = { 2: "WATTS", 1: "VOLT", 10: "TC SS", 8: "TC Ni", 9: "TC Ti", 11: "BYPASS" };
+  const SHORT = { 2: "W", 1: "V", 10: "SS", 8: "Ni", 9: "Ti" };
+  const BUTTONS = [2, 1, 10, 8, 9];
+  const isTc = m => m === 8 || m === 9 || m === 10;
+  const TC_WARNING = "Usa o modo do metal da tua coil. Kanthal não funciona em TC.";
+
+  const S = {
+    conn: "on",                 // off | connecting | on
+    mode: 2,
+    vals: { 2: 40, 1: 3.2, 10: 450, 8: 450, 9: 450 },
+    tcUnit: "F", tcWatts: 50,
+    ohm: 0.15, atom: true,
+    b: [87, 85], low: false,
+    target: null,               // valor pedido, à espera do mod
+    sending: false,
+    blocked: null,              // texto do bloqueio
+    failNext: false,
+    status: null,               // { kind: ok|info|send|bad, text }
+    flash: 0,
+  };
+
+  function scale(m = S.mode) {
+    if (m === 2) return { min: 5, max: 188, step: 1, unit: "W", dec: 0, edit: true };
+    if (m === 1) return { min: 0.5, max: 8, step: 0.1, unit: "V", dec: 2, edit: true };
+    if (isTc(m)) return S.tcUnit === "F"
+      ? { min: 200, max: 600, step: 5, unit: "°F", dec: 0, edit: false }
+      : { min: 100, max: 315, step: 5, unit: "°C", dec: 0, edit: false };
+    return { min: 0, max: 1, step: 1, unit: "", dec: 0, edit: false };
+  }
+  const clamp = (v, sc) => Math.min(sc.max, Math.max(sc.min, Math.round(v / sc.step) * sc.step));
+  const fmt = (v, sc) => (sc.dec ? v.toFixed(sc.dec) : String(Math.round(v)));
+
+  function derive() {
+    const sc = scale();
+    const on = S.conn === "on";
+    const bp = S.mode === 11;
+    const v = bp ? null : S.vals[S.mode];
+    const est = S.mode === 1 && S.atom ? (S.vals[1] ** 2) / S.ohm : null;
+    const alerts = [];
+    if (S.blocked) alerts.push({ level: "block", icon: "⛔", title: "Bloqueado", text: `${S.blocked} Nada mais é enviado até desligares e voltares a ligar.` });
+    if (on && !S.atom) alerts.push({ level: "warn", icon: "⚠", title: "Sem atomizador", text: "O mod não lê resistência." });
+    if (on && S.low) alerts.push({ level: "warn", icon: "🔋", title: "Bateria fraca", text: `Bateria 1: ${S.b[0]} %. Bateria 2: ${S.b[1]} %. Carrega o mod.` });
+    if (on && est !== null && est > 188) alerts.push({ level: "warn", icon: "⚠", title: "Acima de 188 W", text: `Estimativa ${est.toFixed(0)} W com ${S.ohm.toFixed(2)} Ω.` });
+    if (on && isTc(S.mode)) alerts.push({ level: "info", icon: "ℹ", title: "TC", text: TC_WARNING });
+    if (on && bp) alerts.push({ level: "info", icon: "ℹ", title: "Bypass", text: "Só leitura: muda de modo no mod ou escolhe outro aqui." });
+    const canSend = on && !S.blocked;
+    return {
+      S, sc, on, bp, tc: isTc(S.mode), name: NAMES[S.mode],
+      value: v, text: v === null ? (bp ? "BP" : "—") : fmt(v, sc),
+      targetText: S.target === null ? null : fmt(S.target, sc),
+      frac: v === null ? 0 : (v - sc.min) / (sc.max - sc.min),
+      est, alerts, canSend, canEdit: canSend && sc.edit,
+      sub: S.mode === 1 ? (S.atom ? `≈ ${est.toFixed(0)} W` : "sem atomizador")
+         : isTc(S.mode) ? `limite ${S.tcWatts} W` : bp ? "só leitura" : "",
+    };
+  }
+
+  // ---------- ações ----------
+  let sendTimer = null, flashTimer = null;
+  const vibrate = () => { try { navigator.vibrate && navigator.vibrate(30); } catch (e) {} };
+  function setStatus(kind, text) { S.status = { kind, text }; }
+
+  function confirmFromMod(text) {
+    setStatus("ok", text); S.flash++; vibrate();
+    clearTimeout(flashTimer); flashTimer = setTimeout(render, 900);
+  }
+
+  function queueSend(v) {
+    const sc = scale();
+    if (S.conn !== "on" || S.blocked || !sc.edit) return;
+    S.target = clamp(v, sc);
+    setStatus("send", `a enviar ${fmt(S.target, sc)} ${sc.unit}…`);
+    clearTimeout(sendTimer);
+    sendTimer = setTimeout(() => {           // como na app: junta toques e envia ~300 ms depois
+      S.sending = true; render();
+      setTimeout(() => {                     // "resposta" do mod
+        const m = S.mode, t = S.target;
+        S.sending = false; S.target = null;
+        if (S.failNext) {
+          S.failNext = false;
+          const got = clamp(t + sc.step, sc);
+          S.blocked = `Enviei ${fmt(t, sc)} ${sc.unit}, o mod devolveu ${fmt(got, sc)} ${sc.unit}.`;
+          S.vals[m] = got; setStatus("bad", "o mod devolveu outro valor");
+        } else { S.vals[m] = t; confirmFromMod(`${fmt(t, sc)} ${sc.unit} confirmado pelo mod`); }
+        render();
+      }, 450);
+    }, 300);
+    render();
+  }
+  const step = dir => { const sc = scale(); queueSend((S.target ?? S.vals[S.mode]) + dir * sc.step); };
+
+  function selectMode(m) {
+    if (S.conn !== "on") return;
+    if (S.blocked) { setStatus("bad", "bloqueado: nada enviado"); render(); return; }
+    if (m === S.mode) return;
+    setStatus("send", `a mudar para ${NAMES[m]}…`); S.target = null; render();
+    setTimeout(() => { S.mode = m; confirmFromMod(`modo ${NAMES[m]} confirmado pelo mod`); render(); }, 500);
+  }
+
+  function connect() {
+    if (S.conn !== "off") return;
+    S.conn = "connecting"; setStatus("info", "a ligar e a ler os 5 modos…"); render();
+    setTimeout(() => { if (S.conn !== "connecting") return; S.conn = "on"; confirmFromMod(`ligado · modo ${NAMES[S.mode]}`); render(); }, 1600);
+  }
+  function disconnect() { S.conn = "off"; S.blocked = null; S.target = null; setStatus("info", "desligado"); render(); }
+
+  // ---------- estados para comparar ----------
+  const PRESETS = {
+    off:        () => { reset(); S.conn = "off"; setStatus("info", "desligado"); },
+    connecting: () => { reset(); S.conn = "connecting"; setStatus("info", "a ligar e a ler os 5 modos…"); },
+    on:         () => { reset(); setStatus("info", "ligado"); },
+    noatom:     () => { reset(); S.atom = false; setStatus("info", "ligado"); },
+    lowbat:     () => { reset(); S.low = true; S.b = [9, 7]; setStatus("info", "ligado"); },
+    confirmed:  () => { reset(); confirmFromMod(`${fmt(S.vals[S.mode], scale())} ${scale().unit} confirmado pelo mod`); },
+    blocked:    () => { reset(); S.blocked = "Enviei 41 W, o mod devolveu 42 W."; S.vals[2] = 42; setStatus("bad", "o mod devolveu outro valor"); },
+  };
+  function reset() {
+    Object.assign(S, { conn: "on", atom: true, low: false, b: [87, 85], blocked: null, target: null, sending: false, failNext: false });
+  }
+
+  // ---------- desenho dos elementos comuns ----------
+  const $ = id => document.getElementById(id);
+  function battery(p) { return `<span class="bat${p <= 15 ? " low" : ""}" aria-hidden="true"><i style="width:${Math.max(4, p)}%"></i></span>${p} %`; }
+
+  function render() {
+    const d = derive();
+    const body = document.body;
+    body.dataset.conn = S.conn;
+    body.dataset.mode = S.mode === 2 ? "w" : S.mode === 1 ? "v" : d.tc ? "tc" : "bp";
+    body.dataset.m = S.mode;
+    body.dataset.blocked = S.blocked ? "1" : "0";
+    body.dataset.sending = S.sending || S.target !== null ? "1" : "0";
+
+    const connTxt = { off: "Desligado", connecting: "A ligar…", on: "Ligado" }[S.conn];
+    $("conn").innerHTML = `<span class="dot" aria-hidden="true"></span>${connTxt}`;
+    $("conn").setAttribute("aria-label", `${connTxt}. ${S.conn === "on" ? "Toca para desligar" : S.conn === "off" ? "Toca para ligar" : ""}`);
+    const on = S.conn === "on";
+    $("b1").innerHTML = on ? battery(S.b[0]) : "— %";
+    $("b2").innerHTML = on ? battery(S.b[1]) : "— %";
+    $("ohm").textContent = on ? (S.atom ? `${S.ohm.toFixed(2)} Ω` : "— Ω") : "— Ω";
+
+    $("alerts").innerHTML = d.alerts.map(a =>
+      `<div class="alert ${a.level}" role="${a.level === "block" ? "alert" : "status"}"><span class="ai" aria-hidden="true">${a.icon}</span><span><b>${a.title}.</b> ${a.text}</span></div>`).join("");
+
+    const st = S.status;
+    $("status").className = `status ${st ? st.kind : ""}`;
+    $("status").innerHTML = st ? `${{ ok: "✓ ", bad: "⛔ ", send: "↻ ", info: "" }[st.kind]}${st.text}` : "&nbsp;";
+
+    const sc = d.sc;
+    for (const id of ["minus", "plus"]) $(id).disabled = !d.canEdit;
+    const bar = $("bar");
+    bar.disabled = !d.canEdit;
+    bar.min = sc.min; bar.max = sc.max; bar.step = sc.step;
+    if (document.activeElement !== bar || !d.canEdit) bar.value = S.target ?? (d.value ?? sc.min);
+    $("barMin").textContent = d.bp ? "" : `${fmt(sc.min, sc)}`;
+    $("barMax").textContent = d.bp ? "" : `${fmt(sc.max, sc)} ${sc.unit}`;
+    $("barNote").textContent = !on ? "" : d.tc ? "Em TC, a temperatura muda no mod." : d.bp ? "Bypass: só leitura." : S.blocked ? "Bloqueado." : "";
+
+    $("modes").querySelectorAll("button").forEach(b => {
+      const m = +b.dataset.m;
+      b.setAttribute("aria-pressed", String(m === S.mode));
+      b.disabled = !on || !!S.blocked;
+    });
+    $("connectBtn").textContent = S.conn === "connecting" ? "A ligar…" : "Ligar ao mod";
+    $("connectBtn").disabled = S.conn === "connecting";
+
+    window.renderValue && window.renderValue(d);
+    renderSim();
+  }
+
+  // ---------- painel de simulação ----------
+  function renderSim() {
+    const box = $("simSheet"); if (!box) return;
+    box.querySelectorAll("[data-mode]").forEach(b => b.setAttribute("aria-pressed", String(+b.dataset.mode === S.mode)));
+    box.querySelectorAll("[data-ohm]").forEach(b => b.setAttribute("aria-pressed", String(+b.dataset.ohm === S.ohm)));
+    box.querySelectorAll("[data-unit]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.unit === S.tcUnit)));
+    $("simFail").setAttribute("aria-pressed", String(S.failNext));
+  }
+
+  function buildSim() {
+    const sheet = document.createElement("div");
+    sheet.id = "simSheet"; sheet.className = "sim hidden"; sheet.setAttribute("role", "dialog"); sheet.setAttribute("aria-label", "Simulação");
+    const chips = (attr, items) => items.map(([v, t]) => `<button type="button" ${attr}="${v}">${t}</button>`).join("");
+    sheet.innerHTML = `
+      <div class="simHead"><b>Simulação · sem Bluetooth</b><button type="button" id="simClose" aria-label="Fechar">✕</button></div>
+      <p class="simLab">Estado</p><div class="chips">${chips("data-state", [["off", "Desligado"], ["connecting", "A ligar"], ["on", "Ligado"], ["noatom", "Sem atomizador"], ["lowbat", "Bateria fraca"], ["confirmed", "Envio confirmado"], ["blocked", "Bloqueado"]])}</div>
+      <p class="simLab">Modo que o mod diz ter</p><div class="chips">${chips("data-mode", [[2, "WATTS"], [1, "Volt"], [10, "TC SS"], [8, "TC Ni"], [9, "TC Ti"], [11, "Bypass"]])}</div>
+      <p class="simLab">Resistência · unidade TC</p><div class="chips">${chips("data-ohm", [[0.15, "0.15 Ω"], [0.3, "0.30 Ω"], [1, "1.00 Ω"]])}${chips("data-unit", [["F", "°F"], ["C", "°C"]])}</div>
+      <p class="simLab">Próximo envio</p><div class="chips"><button type="button" id="simFail">O mod devolve outro valor</button></div>`;
+    document.body.appendChild(sheet);
+    sheet.addEventListener("click", e => {
+      const b = e.target.closest("button"); if (!b) return;
+      if (b.id === "simClose") return toggleSim(false);
+      if (b.dataset.state) { PRESETS[b.dataset.state](); render(); }
+      if (b.dataset.mode) { S.mode = +b.dataset.mode; S.target = null; render(); }
+      if (b.dataset.ohm) { S.ohm = +b.dataset.ohm; render(); }
+      if (b.dataset.unit) {
+        S.tcUnit = b.dataset.unit;
+        for (const m of [8, 9, 10]) S.vals[m] = S.tcUnit === "F" ? 450 : 230;
+        render();
+      }
+      if (b.id === "simFail") { S.failNext = !S.failNext; render(); }
+    });
+  }
+  function toggleSim(open) { $("simSheet").classList.toggle("hidden", !open); $("simBtn").setAttribute("aria-expanded", String(open)); }
+
+  function init() {
+    $("modes").innerHTML = BUTTONS.map(m => `<button type="button" class="mode" data-m="${m}" aria-label="${NAMES[m]}">${SHORT[m] === "W" ? "WATTS" : SHORT[m] === "V" ? "VOLT" : SHORT[m]}</button>`).join("");
+    $("modes").addEventListener("click", e => { const b = e.target.closest("button[data-m]"); if (b) selectMode(+b.dataset.m); });
+    $("minus").onclick = () => step(-1);
+    $("plus").onclick = () => step(+1);
+    const bar = $("bar");
+    bar.addEventListener("input", () => { const sc = scale(); S.target = clamp(+bar.value, sc); setStatus("send", `largar para enviar ${fmt(S.target, sc)} ${sc.unit}`); render(); });
+    bar.addEventListener("change", () => queueSend(+bar.value));
+    $("connectBtn").onclick = connect;
+    $("conn").onclick = () => (S.conn === "on" ? disconnect() : connect());
+    buildSim();
+    $("simBtn").onclick = () => toggleSim($("simSheet").classList.contains("hidden"));
+    setStatus("info", "ligado");
+    render();
+  }
+  window.LookSim = { S, derive, render, PRESETS, NAMES };
+  document.readyState === "loading" ? document.addEventListener("DOMContentLoaded", init) : init();
+})();
+
+</script>
+<script>
+
+// Mostrador de 7 segmentos desenhado em SVG (sem tipos de letra externos).
+const SEGS = { "0":"abcdef","1":"bc","2":"abged","3":"abgcd","4":"fgbc","5":"afgcd","6":"afgedc","7":"abc","8":"abcdefg","9":"abcdfg","-":"g","b":"fgedc","P":"abfge"," ":"" };
+function hseg(x1, x2, y, t) { return [[x1,y],[x1+t/2,y-t/2],[x2-t/2,y-t/2],[x2,y],[x2-t/2,y+t/2],[x1+t/2,y+t/2]]; }
+function vseg(x, y1, y2, t) { return [[x,y1],[x+t/2,y1+t/2],[x+t/2,y2-t/2],[x,y2],[x-t/2,y2-t/2],[x-t/2,y1+t/2]]; }
+const T = 13, W = 60, H = 104;
+const GEO = { a: hseg(9,51,8,T), g: hseg(9,51,52,T), d: hseg(9,51,96,T), f: vseg(8,9,51,T), b: vseg(52,9,51,T), e: vseg(8,53,95,T), c: vseg(52,53,95,T) };
+function digit(ch, ox, dp) {
+  const lit = SEGS[ch] ?? "";
+  let s = "";
+  for (const k of "abcdefg") s += '<polygon class="' + (lit.includes(k) ? "on" : "off") + '" points="' + GEO[k].map(p => (p[0]+ox) + "," + p[1]).join(" ") + '"/>';
+  if (dp !== undefined) s += '<rect class="' + (dp ? "on" : "off") + '" x="' + (ox+W+2) + '" y="' + (H-14) + '" width="12" height="12"/>';
+  return s;
+}
+function lcd(text, cells, hasDp) {
+  // texto como "3.20" ou "40": alinhado à direita em 'cells' dígitos; vazios ficam apagados (fantasma)
+  const chars = [], dots = [];
+  for (const ch of text) { if (ch === ".") dots[chars.length - 1] = true; else chars.push(ch); }
+  while (chars.length < cells) { chars.unshift(" "); dots.unshift(false); }
+  let s = "", ox = 0; const gap = hasDp ? 20 : 12;
+  chars.forEach((ch, i) => { s += digit(ch, ox, hasDp ? !!dots[i] : undefined); ox += W + gap; });
+  const w = ox - gap + (hasDp ? 16 : 0);
+  return '<svg class="seg" viewBox="-4 0 ' + (w + 8) + ' ' + H + '" aria-hidden="true"><g transform="skewX(-6) translate(8 0)">' + s + "</g></svg>";
+}
+let lastFlash = 0;
+window.renderValue = d => {
+  const $ = id => document.getElementById(id), S = d.S;
+  const text = !d.on ? "---" : d.bp ? "bP" : d.text;
+  const hasDp = d.on && S.mode === 1;
+  $("digits").innerHTML = lcd(text === "—" ? "---" : text, 3, hasDp);
+  $("digits").setAttribute("aria-label", d.on ? d.text + " " + d.sc.unit : "sem leitura");
+  $("mname").textContent = d.on ? d.name : S.conn === "connecting" ? "A LIGAR" : "DESLIGADO";
+  $("unit").textContent = d.on && !d.bp ? d.sc.unit : "";
+  $("sub").textContent = d.on ? d.sub.toUpperCase() : S.conn === "off" ? "SEM LIGAÇÃO" : "A LER 5 MODOS";
+  $("pend").textContent = d.targetText !== null ? "→ " + d.targetText + " " + d.sc.unit : "";
+  if (S.flash !== lastFlash) { lastFlash = S.flash; const el = $("lcd"); el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash"); }
+};
+</script>
+</body>
+</html>
