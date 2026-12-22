@@ -88,7 +88,7 @@
 <body>
 <main>
   <header>
-    <h1>Mod BLE <span class="pill testpill">dev</span></h1>
+    <h1>Mod BLE <span class="pill testpill">dev</span> <span class="pill testpill" id="appVer" title="Versão desta página">dev-modos-2</span></h1>
     <div class="row">
       <span id="connState" class="pill pill-off">desligado</span>
       <button id="btnConnect" class="primary">Ligar</button>
@@ -1129,13 +1129,17 @@ if (typeof module !== "undefined") module.exports = { Core, runSelfTests };
   };
 
   // ---------- PWA ----------
+  // Versão mostrada no topo. Tem de acompanhar VERSION em sw.js ("mod-ble-" + APP_VERSION).
+  const APP_VERSION = "dev-modos-2";
+  $("appVer").textContent = APP_VERSION;
   let installPrompt = null;
   window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installPrompt = e; $("btnInstall").classList.remove("hidden"); });
   $("btnInstall").onclick = async () => { if (!installPrompt) return; installPrompt.prompt(); await installPrompt.userChoice; installPrompt = null; $("btnInstall").classList.add("hidden"); };
   const secure = location.protocol === "https:" || ["localhost", "127.0.0.1"].includes(location.hostname);
   if ("serviceWorker" in navigator && secure) {
-    navigator.serviceWorker.register("sw.js")
-      .then(() => { $("pwaInfo").textContent = "Disponível sem internet (service worker ativo)."; })
+    // updateViaCache:"none": o próprio sw.js nunca vem da cache HTTP; update() procura já uma versão nova.
+    navigator.serviceWorker.register("sw.js", { updateViaCache: "none" })
+      .then(reg => { reg.update().catch(() => {}); $("pwaInfo").textContent = `Disponível sem internet (service worker ativo). Página: ${APP_VERSION}; a página vem sempre da rede quando há internet.`; })
       .catch(e => { $("pwaInfo").textContent = `Service worker não registado: ${e.message}`; });
   } else {
     $("pwaInfo").textContent = "Para instalar e usar sem internet, abra a página a partir de um endereço https://.";
