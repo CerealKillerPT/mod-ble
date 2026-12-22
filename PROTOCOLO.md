@@ -167,7 +167,7 @@ Fonte: `smali_classes2/.../util/MyUtil.smali` → `Make_CRC([B)`.
 | Envio (hex) | Significado | Resposta esperada | Fonte |
 |---|---|---|---|
 | `02000000` | Pedir estado / modo atual (enviado ao abrir "Control") | `03 00 00 MM …` ou `07 00 00 MM …`. 🟢 No mod real: `03 00 00 02 …`, trama de estado completa com 20 bytes | `ControlDeviceActivity.initView` |
-| `36000027` | Pedir o modo ativo | `37 00 00 MM` → a app pede de seguida os parâmetros desse modo | `ControlDevice1Fragment` (`firstGet`, `showDeviceNotifyData`) |
+| `36000027` | Pedir o modo ativo (segundo a app) | `37 00 00 MM` segundo a app. ⚠️ **No mod real o byte 3 não é o modo** (§1.17) | `ControlDevice1Fragment` (`firstGet`, `showDeviceNotifyData`) |
 | `02000011` | Pedir parâmetros do modo **Voltagem** | `03 00 00 11 …` | `ControlDevice3Fragment` |
 | `02000012`…`02000017` | Pedir parâmetros dos modos de **potência** Normal, S, H, DL, MTL, App | `03 00 00 12`…`17 …` | `ControlDevice1Fragment.postOne` |
 | `02000018`…`0200001A` | Pedir parâmetros dos modos de **temperatura** | `03 00 00 18`…`1A …` | `ControlDevice2Fragment` |
@@ -223,7 +223,7 @@ Layout por índice de byte. Fonte: `ControlDevice1/2/3Fragment.smali` (`fillPowe
 | Envio | Significado | Fonte |
 |---|---|---|
 | `0400000M` + valor + zeros + CRC | Definir potência/valor do modo `M` (`01` voltagem, `02`–`07` potência, `08`–`0a` temperatura). 🟢 **Potência confirmada no mod real** (§1.9 C) | `sendPower`, `ControlDevice2/3Fragment` |
-| `0300001X`, `0700000X` (enviados pela app) | ⚠️ selecionar ou confirmar um modo | `ControlDevice1/2Fragment` (`OnClick`) |
+| ~~`0300001X`, `0700000X` (enviados pela app)~~ | ✅ **Corrigido (§1.11):** a app **não envia** estas tramas. Só as **compara** com as notificações recebidas (`fillPower`, `ControlDeviceActivity.showDeviceNotifyData`) | — |
 | `120000`, `180000`, `1E0000`, `240000`, `2A0000` + pontos | ⚠️ gravar curvas (S/H/DL/MTL/App) | `ControlDevice1Fragment` (`postCurve`, `sendLine`) |
 | `140000`, `1A0000`, `200000`, `260000`, `2c0000` | ⚠️ ler ou repor curvas por modo | `ControlDevice1Fragment` |
 | `3600008A` | ❓ definida em `BLEInstructions`, nunca usada | |
@@ -313,15 +313,229 @@ Esta trama é agora um autoteste da página (`index.html`).
 | CRC-16/MODBUS em little-endian nas tramas recebidas (`03…`, `31…`) e na trama `04` enviada | 🟢 confirmado |
 | `02000000` → trama de estado `03 00 00 MM` de 20 bytes (layout §1.5) | 🟢 confirmado, com captura |
 | Duas baterias (bytes 14 e 15, níveis 0–6) | 🟢 confirmado, com captura |
-| `36000027` → `37 00 00 MM` (modo ativo) | 🟢 a página depende disto para mostrar os watts; funcionou |
+| `36000027` → `37 00 00 02 0a 00…` com o mod em TC SS | 🔴 **o byte 3 NÃO é o modo ativo**: é `02` com o mod em TC SS. ⚠️ Hipótese: o byte 4 é o modo. Desde a dev-modos-6, a página não usa o `37` (§1.17) |
+| `04 …` → `05 00 00 00×15 61 29` | 🟢 o mod indica que recebeu o comando `04`; igual nas 6 vezes (§1.17) |
+| `04` muda o modo: WATTS, Volt, TC SS, TC Ni e TC Ti, com os bytes 4–8 iguais depois do envio | 🟢 confirmado no mod real (§1.17) |
+| Ler `02000012`, `02000011`, `02000018`, `02000019` e `0200001a` não muda o modo ativo | 🟢 confirmado no mod real, com o mod em TC SS (§1.18) |
 | `0200001X` → `03 …` do modo X com o valor atual | 🟢 funcionou; byte 3 ❓ |
 | `04 00 00 0M PP 00×13 CRC`, 5–188 W, num só envio | 🟢 confirmado (modo em uso) |
+| `04 00 00 02 …` / `04 00 00 01 …` mudam o modo ativo entre WATTS e Volt | 🟢 confirmado (§1.14) |
 | `30000000` / `300000ff` (tocar / parar o som) | 🟢 confirmado |
 | Verificação `fd` / `F6…` | 🟢 **não foi pedida** neste mod; código mantido por segurança |
 | `330000ff` (o som parou) | ⚠️ não observado em hex |
 | `0xAA` na bateria 2 (sem 2.ª bateria) | ⚠️ não observado |
-| Modos `03`–`07`, voltagem e temperatura | ⚠️ não testados |
+| Modos `03`–`07` | não existem neste mod |
+| Voltagem: mudar para Volt com `04 00 00 01` | 🟢 confirmado |
+| TC: byte 6 = limite de watts | 🟢 confirmado no ecrã do mod (TC SS, menu de 4 cliques: 50 → 51 → 50 W) |
+| TC: bytes 7–8 = TCR × 1 000 000 (u16 LE) | ⚠️ **hipótese**: o TCR não aparece no menu do mod e a app original nunca lê estes bytes |
+| Temperatura (TC) por `04` | 🧪 página dev-modos-4 (§1.16), ainda não testado |
 | Marcador `ff8888` no anúncio | ⚠️ não verificado |
+
+### 1.11 Mudança de modo na app original ✅ (análise do smali, 2026-12-22)
+
+Ficheiros: `main/device/f/ControlDevice1Fragment.smali` (potência), `ControlDevice2Fragment.smali` (temperatura), `ControlDevice3Fragment.smali` (voltagem), `main/device/ControlDeviceActivity.smali`.
+
+**Não existe um comando próprio de "mudar de modo".** A `BLEInstructions` não tem nenhuma constante para isso. As strings `0300001X` e `0700000X` só aparecem em comparações com o que é **recebido**:
+- `fillPower` testa `03000012`…`03000017` e `07000002`…`07000007` no início da notificação.
+- `ControlDeviceActivity.showDeviceNotifyData` muda o separador da app quando chega `07 00 00 MM` ou `03 00 00 MM`.
+
+**O que a app envia quando se toca num separador de modo** (`ControlDevice1Fragment.OnClick`, por exemplo no ramo de S):
+1. `setS()`: só mexe na interface (cores e texto). Também define `curveFlag = "s"`.
+2. `getLine("120000")`: escreve **3 bytes sem CRC**. É o comando de curva do modo: `120000` S, `180000` H, `1E0000` DL, `240000` MTL, `2A0000` App (BLE05–BLE09). No ramo Normal não há `getLine`.
+3. `setModel()` agenda, para **1 s depois** (`postDelayed 0x3e8`), uma lambda que chama `seekSave()`.
+4. `seekSave()` converte `curveFlag` em modo (`no`→0, `s`→1, `h`→2, `dl`→3, `mtl`→4, `app`→5) e escolhe o prefixo `04000002`…`04000007`. Depois chama `sendPower`, que envia **a mesma trama de potência**: `04 00 00 0M | PP | 00×13 | CRC-16/MODBUS LE` (20 bytes).
+5. `PP` é o campo `power` da app, isto é, **o valor que estava no ecrã**, preenchido pelo `fillPower` com a última trama recebida (do modo anterior).
+
+Os separadores de temperatura e de voltagem seguem o mesmo padrão: o Fragment 2 tem `04000008`/`09`/`0a` e o Fragment 3 tem `04000001`.
+
+**Conclusões**
+- ✅ A única trama que a app envia e que tem um modo diferente do atual é `04 00 00 0M PP … CRC`. **Leva sempre um valor de watts e CRC.**
+- ⚠️ O código **não prova** que esta trama ativa o modo `M` no mod. Só mostra que é o que a app envia depois de mudar de separador. A trama pode ativar o modo, ou apenas gravar a potência do modo `M`.
+- ⚠️ **Resposta esperada:** não está no código como resposta direta ao `04`. A app reage a `07 00 00 MM` (muda o separador) e a `03 00 00 1X`/`0X` (preenche os valores). Que o mod envie `07` depois de um `04` de outro modo é uma suposição.
+- Por isso, **não é possível mudar de modo sem enviar watts** usando o que o código mostra. O "Registo de modos" (página, separador Avançado) recolhe as notificações `07 00 00 MM` reais, para confirmar os códigos e os nomes do ecrã antes de qualquer envio.
+
+---
+
+### 1.12 Registo de modos real (Jackaroo Dual, 2026-12-22) 🟢
+
+O utilizador mudou o modo **nos botões do mod**, com a página só a escutar. O mod enviou uma notificação `07 00 00 MM` (20 bytes, CRC-16/MODBUS LE válido) em cada mudança:
+
+| # | MM | Nome no ecrã | Bytes 4–5 | Byte 6 | Bytes 7–8 | Trama |
+|---|---|---|---|---|---|---|
+| 1 | `0b` | **BP(turbo)** | `32 00` = 50 | `00` | `00 00` | `07 00 00 0b 32 00 00 00 00 e7 03 c2 32 01 03 06 00 00 2d de` |
+| 2 | `01` | **Volt** | `2c 01` = 300 → 3,00 V | `00` | `00 00` | `07 00 00 01 2c 01 00 00 00 e7 03 c2 32 01 03 06 00 00 bb 46` |
+| 3 | `0a` | **TCSS** | `c2 81` → 450 °F | `32` = 50 | `4c 04` = 1100 | `07 00 00 0a c2 81 32 4c 04 e7 03 c2 32 01 03 06 00 00 73 ad` |
+| 4 | `08` | **TCNI** | `c2 81` → 450 °F | `32` = 50 | `64 19` = 6500 | `07 00 00 08 c2 81 32 64 19 e7 03 c2 32 01 03 06 00 00 e0 63` |
+| 5 | `09` | **TCTI** | `c2 81` → 450 °F | `32` = 50 | `a0 0f` = 4000 | `07 00 00 09 c2 81 32 a0 0f e7 03 c2 32 01 03 06 00 00 29 da` |
+| 6 | `02` | **WATTS** | `32 00` = 50 W | `00` | `00 00` | `07 00 00 02 32 00 00 00 00 e7 03 c2 32 01 03 06 00 00 e4 d8` |
+
+Os bytes 9–15 são iguais nas 6 tramas: 9,99 Ω (sem atomizador), 78530 puffs, bateria 1 = 3 e bateria 2 = 6.
+
+**Confirmado 🟢**
+- Uma mudança de modo feita no mod gera uma notificação `07 00 00 MM` com o estado completo **do novo modo**, no mesmo layout de §1.5.
+- Os códigos dos modos neste mod são `02` WATTS, `01` Volt, `08` TCNI, `09` TCTI, `0a` TCSS e **`0b` BP(turbo)**.
+  - `0b` não existe no código da app original.
+- Voltagem: `u16/100` → 3,00 V ✔.
+- Temperatura: 12 bits, com o nibble `8` = °F → 450 °F ✔.
+- **Cada modo tem o seu próprio valor guardado** no mod: WATTS 50 W, Volt 3,00 V, TC 450 °F.
+
+**Não observado neste registo**
+- `03`–`07` (S, H, DL, MTL, App). ⚠️ O mod pode não ter estes modos, ou o utilizador pode não ter passado por eles.
+  - Dos modos de potência, **só o `02` (WATTS) está confirmado**.
+
+**Suposições ⚠️**
+- **BP(turbo):** os bytes 4–5 = 50 podem ser os watts do WATTS repetidos, ou outra coisa.
+- **Modos TC:** o byte 6 = 50 deve ser a potência máxima em TC, e os bytes 7–8 devem ser o TCR × 10⁻⁶ (SS 0,00110, Ni 0,00650, Ti 0,00400), por serem valores típicos de TCR. *Atualização (§1.16):* o byte 6 = limite de watts ficou 🟢 confirmado no ecrã do mod; os bytes 7–8 = TCR continuam ⚠️ hipótese.
+
+---
+
+### 1.13 Tramas `04` de Volt e TC na app original ✅ (smali, 2026-12-22)
+
+Ficheiros: `ControlDevice2Fragment.smali` (TC) e `ControlDevice3Fragment.smali` (Volt), comparados com `ControlDevice1Fragment.sendPower` (WATTS).
+
+**Leitura das notificações em TC** (`ControlDevice2Fragment.showDeviceNotifyData`, todos os `substring` com os índices resolvidos):
+- Bytes lidos: 0–2, 3, 4 e 5 (temperatura e nibble °F/°C), **6 → `progress2`, mostrado com "W"**, 9–10, 11–13, 14 e 15.
+- ✅ **Byte 6 = limite de watts em TC.** É posto na barra de potência e mostrado com a unidade "W".
+- ✅ **Os bytes 7–8 nunca são lidos.** Não há "TCR" em nenhum ponto da app (smali e recursos). ⚠️ Por isso a leitura "TCR × 1 000 000" (Ni 6500, Ti 4000, SS 1100) **não é confirmada pelo código**. Só se apoia nos valores típicos de TCR desses metais.
+
+**Envio em TC**, por duas vias:
+1. **`seekSave` → `sendLine` → `postMetalType`**, ao mexer na temperatura ou ao mudar de metal:
+   - monta `04 00 00 0M` + temperatura LE (com o nibble `8` para °F) + byte 6 (`progress2`) + **11 bytes a `00`**;
+   - ⚠️ **põe os bytes 7–8 (o "TCR") a zero**;
+   - mantém o byte 6.
+2. **Eco da primeira trama** (`isFirst`): envia `04 00 00 0M` mais os bytes 4…17 **tal como foram recebidos**, mantendo os bytes 6 e 7–8, mas também a resistência, os puffs e as baterias.
+
+**Volt** (`ControlDevice3Fragment`):
+- `seekSave` monta `04 00 00 01` + volts×100 em LE + 13 bytes a `00`.
+- Também há o mesmo eco da primeira trama.
+
+**CRC**
+- ⚠️ Em **TC e Volt**, `Make_CRC` é calculado, mas o resultado é **descartado**: `toString()` sem `move-result` em `postMetalType`, e `Make_CRC` sem `move-result` em `ControlDevice3Fragment.seekSave`. O que é escrito tem **18 bytes, sem CRC**. Parece um bug da app. ❓ Não se sabe se o mod aceita estas tramas sem CRC.
+- ✅ O `sendPower` de WATTS acrescenta o CRC: 20 bytes, confirmado no mod.
+
+**Tramas `04` com os valores que o mod tem** (registo §1.12). São só propostas e **não foram enviadas**:
+
+| Modo | Proposta (20 B, CRC-16/MODBUS LE) | App original, `seekSave` (18 B, sem CRC) |
+|---|---|---|
+| WATTS `02` | `04 00 00 02 32 00 00 00 00 00 00 00 00 00 00 00 00 00 81 26` | com CRC, igual à proposta |
+| Volt `01` | `04 00 00 01 2c 01 00 00 00 00 00 00 00 00 00 00 00 00 de b8` | `04 00 00 01 2c 01` + 12×`00` |
+| TC Ni `08` | `04 00 00 08 c2 81 32 64 19 00 00 00 00 00 00 00 00 00 85 9d` | `04 00 00 08 c2 81 32 00 00` + 9×`00` (TCR a zero) |
+| TC Ti `09` | `04 00 00 09 c2 81 32 a0 0f 00 00 00 00 00 00 00 00 00 4c 24` | `04 00 00 09 c2 81 32 00 00` + 9×`00` (TCR a zero) |
+| TC SS `0a` | `04 00 00 0a c2 81 32 4c 04 00 00 00 00 00 00 00 00 00 16 53` | `04 00 00 0a c2 81 32 00 00` + 9×`00` (TCR a zero) |
+
+A proposta mantém o valor principal, o byte 6 e os bytes 7–8 tal como o mod os reportou, e põe a zero os bytes 9–17 (resistência, puffs e baterias são dados de leitura).
+
+**Bypass `0b`:** não existe na app original. A página só o mostra e nunca envia nada para este modo (nem `0200001b`, nem `04 … 0b`).
+
+**Modos `03`–`07`:** não existem no Jackaroo Dual (indicação do utilizador). Ficam escondidos na página.
+
+---
+
+### 1.14 Mudança de modo pela página (só WATTS e Volt, em /dev/) 🟢 (2026-12-22)
+
+- **Tramas permitidas:** `04 00 00 02 | W | 13×00 | CRC` (5–188 W) e `04 00 00 01 | V×100 LE | 12×00 | CRC` (0,50–8,00 V). Para 50 W e 3,00 V dão exatamente `… 81 26` e `… de b8`, que são as tramas pedidas pelo utilizador.
+- **TC (`08`/`09`/`0a`) e Bypass (`0b`):** continuam bloqueados em `04`. Só são mostrados.
+- **03–07:** deixaram de ser aceites em `04`.
+- **Origem do valor:** cada trama usa o último estado que o mod enviou desse modo *nesta ligação*. Se não houver, o botão fica inativo.
+- **Quando funciona:** só com o "Modo de testes" ligado e depois de confirmar.
+- **Depois de enviar:** a página pede `02000000`.
+  - Se o mod estiver no modo pedido, compara o valor e bloqueia se for diferente.
+  - Se não estiver, avisa que **o modo não mudou** e lê o valor desse modo com `0200001M`. Bloqueia se o valor for diferente.
+  - Se não houver resposta em 4 s, bloqueia.
+- 🟢 **Confirmado no mod real pelo utilizador:** `04 00 00 0M …` com CRC **muda o modo ativo**, nos dois sentidos entre WATTS (`02`) e Volt (`01`). Não há um comando próprio de mudança de modo: o `04` grava o valor e ativa o modo.
+  - Tramas usadas: `04 00 00 02 32 00×13 81 26` (50 W) e `04 00 00 01 2c 01 00×12 de b8` (3,00 V).
+  - ⚠️ Continua por testar com TC (`08`/`09`/`0a`), que fica bloqueado. O Bypass (`0b`) nunca é enviado.
+  - ❓ Sem captura hex da resposta `07`/`03` a seguir ao `04`. A página confirma a mudança com `02000000`.
+
+---
+
+### 1.15 Página dev-modos-3: Volt e leituras ao ligar (2026-12-22)
+
+- **Ao ligar:** a página envia `02000000`, `36000027`, `02000012` (WATTS) e `02000011` (Volt), e depois outra vez `02000000`. *(Na dev-modos-6 juntam-se as leituras de TC, §1.17.)*
+  - Se o modo ativo depois das leituras não for o mesmo de antes, **bloqueia**.
+  - O resultado aparece em Avançado → "Leituras ao ligar", com o byte 3 de cada resposta (`1X` ou `0X`, que continua ❓).
+- **Respostas a `0200001M`:** a página trata-as sempre como leitura de parâmetros e não muda o modo ativo no ecrã, mesmo que o byte 3 venha `0M`. Os pedidos com resposta esperada são feitos um de cada vez.
+- **Volt (`01`):**
+  - `−`/`+` de 0,1 V e barra de 0,50 a 8,00 V (centésimos de V, passo 0,1). Só envia ao largar a barra.
+  - Depois de cada envio, lê com `02000011` e bloqueia se o valor for diferente.
+  - Mostra os watts estimados (V² / Ω) quando há atomizador e avisa em destaque acima de 188 W. A estimativa não bloqueia.
+- **Mudança de modo:** com o "Modo de testes" desligado, muda logo, sem confirmação. Continua a confirmar com `02000000`.
+- **TC e Bypass:** só leitura, como antes.
+
+---
+
+### 1.16 Limite de watts em TC e mudança para TC (dev-modos-4) 🟢/🧪 (2026-12-22)
+
+- 🟢 **Byte 6 = limite de watts em TC: confirmado no ecrã do mod.** Em TC SS, 4 cliques no disparo abrem o menu do limite de watts (visto 50 W → 51 W → 50 W).
+- ⚠️ **Bytes 7–8 = TCR × 1 000 000 (u16 LE): continua HIPÓTESE.**
+  - O TCR não aparece nesse menu do mod.
+  - A app original nunca lê estes bytes (§1.13).
+  - A hipótese só se apoia nos valores lidos (Ni 6500, Ti 4000, SS 1100), que coincidem com valores típicos de TCR destes metais.
+  - *Correção:* numa versão anterior desta secção, os bytes 7–8 apareciam como confirmados. Não estão.
+- **Trama TC usada pela página** (`08` Ni, `09` Ti, `0a` SS):
+  - `04 00 00 0M`, seguido dos **bytes 4–8 copiados** do último estado que o mod enviou desse modo nesta ligação (temperatura, nibble °F/°C, limite de watts e os bytes 7–8, que são copiados sem alterações);
+  - bytes 9–17 a `00`;
+  - CRC-16/MODBUS LE no fim.
+- **A lista de permitidos só a deixa passar se:**
+  - os bytes 7–8 não forem 0 (o "TCR" da hipótese);
+  - a temperatura estiver entre 200 e 600 °F ou entre 100 e 315 °C (nibble `8` = °F, `0` = °C; outro nibble → bloqueia);
+  - o limite estiver entre 5 e 188 W;
+  - os bytes 9–17 forem zero e o CRC for válido.
+- **Só com o "Modo de testes" ligado.** Só muda de modo: não há botões para alterar a temperatura nem os watts, e **não há nenhum controlo para os bytes 7–8**.
+- **Depois do envio:**
+  - `02000000` (ou `0200001M`, se o modo não mudou) e comparação dos bytes 4–8 recebidos com os enviados;
+  - se algum mudar, bloqueia e mostra os dois valores.
+- **Bypass `0b`:** continua só em leitura e nunca é enviado.
+- 🧪 **Ainda não testado no mod real:** se o `04` de TC muda o modo, como faz em WATTS e Volt.
+
+---
+
+### 1.17 Teste no mod real: todos os modos e o erro do `37` (dev-modos-6) 🟢 (2026-12-22)
+
+**Teste do utilizador com a dev-modos-5:**
+- 🟢 **WATTS (`02`), Volt (`01`), TC SS (`0a`), TC Ni (`08`) e TC Ti (`09`)** mudam pela página. Em todos, os bytes 4–8 lidos depois do envio são iguais aos enviados.
+- 🟢 **`05 00 00 … 61 29`** chega depois de um `04`: o mod recebeu o comando. A página mostra "recebido (05)", mas a confirmação continua a ser a leitura do estado (`02000000` / `0200001M`). Trama completa na tabela abaixo.
+- 🔴 **ERRO da página (dev-modos-5 e anteriores).** Com o mod em TC SS, `36000027` devolveu `37 00 00 02 0a 00…`. A página leu o byte 3 (`02`) como modo ativo e assumiu WATTS.
+  - ⚠️ **Hipótese:** o byte 4 do `37` é o modo (`0a` = TC SS neste caso). A página só o regista no log.
+  - Isto contradiz a app original, que lê o byte 3 (tabela da §1.5). Fica a valer o mod real.
+
+**O que mudou na página (dev-modos-6):**
+- **Modo ativo:** vem **só** da resposta `03` a um `02000000` que a página pediu, e das notificações `07`. O `37` nunca muda o modo, e um `03` sem pedido à espera também não.
+- **Ao ligar:** os controlos de valor e os botões de modo ficam inativos até chegar a resposta `03` ao `02000000`.
+- **Leituras ao ligar:** `02000000`, `36000027` (só registado), `02000012`, `02000011`, `02000018`, `02000019`, `0200001a` e outra vez `02000000`. Se o modo ativo mudar, bloqueia.
+- **Bypass:** continua só em leitura. Não há controlos para os bytes 7–8 (TCR = hipótese, §1.16).
+
+**Tramas completas do log real** (20 bytes cada; CRC-16/MODBUS LE verificado pelo utilizador e pela página). Estão nos autotestes ("REAL: …"):
+
+| Trama | Hex |
+|---|---|
+| `37` (resposta a `36000027`) com o mod em TC SS | `37 00 00 02 0a 00 00 00 00 00 00 00 00 00 00 00 00 00 47 95` |
+| `05` depois de um `04` (igual nas 6 vezes) | `05 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 61 29` |
+| `03` a `02000000` em TC SS | `03 00 00 0a c2 81 32 4c 04 e7 03 c2 32 01 03 06 00 00 32 9c` |
+| `03` a `02000000` em TC Ni | `03 00 00 08 c2 81 32 64 19 e7 03 c2 32 01 03 06 00 00 a1 52` |
+| `03` a `02000000` em TC Ti | `03 00 00 09 c2 81 32 a0 0f e7 03 c2 32 01 03 06 00 00 68 eb` |
+
+- **`05`:** tem os bytes 3–17 todos a zero. Não traz o modo nem o valor, por isso não serve para confirmar o que foi gravado.
+- **`37`:** fora o byte 3 (`02`) e o byte 4 (`0a`), os bytes 5–17 são zero. Com uma só captura não dá para confirmar se o byte 4 é sempre o modo.
+- **Respostas `03` em TC:**
+  - o byte 3 é o código do modo (`0a`/`08`/`09`), igual ao das notificações `07` do registo (§1.12);
+  - os bytes 4–8 são iguais aos das tramas `04` enviadas (§1.16): temperatura 450 °F, limite 50 W e bytes 7–8 = 1100 / 6500 / 4000;
+  - os bytes 9–17 também são iguais aos do registo: 9,99 Ω (sem atomizador), 78 530 puffs e baterias 3/6 e 6/6.
+
+---
+
+### 1.18 dev-modos-6 no mod real e passagem a v1.1 🟢 (2026-12-22)
+
+- 🟢 **A dev-modos-6 passou no mod real** (teste do utilizador). Com o mod em **TC SS**, as leituras ao ligar correram assim:
+  - `02000000` → TC SS;
+  - os **5 modos foram lidos**: `02000012` WATTS, `02000011` Volt, `02000018` TC Ni, `02000019` TC Ti e `0200001a` TC SS;
+  - `02000000` no fim → continua **TC SS**. As leituras de parâmetros **não mudam o modo ativo**.
+- Isto confirma também que a página já não se engana com o `37` (§1.17): com o mod em TC SS, mostrou TC SS.
+- **v1.1 (estável):** é a dev-modos-6 sem as etiquetas de desenvolvimento, com estas diferenças:
+  - os botões de TC também funcionam com o "Modo de testes" desligado, com as mesmas verificações dos bytes 4–8;
+  - ao entrar em TC aparece um aviso curto: "Usa o modo do metal da tua coil. Kanthal não funciona em TC.";
+  - service worker com rede primeiro para a página e `cache:"reload"` ao instalar.
+- **Continua igual:** o Bypass só em leitura e nenhum controlo para os bytes 7–8.
 
 ---
 

@@ -1,6 +1,6 @@
-# Mod BLE — v1.0
+# Mod BLE — v1.1
 
-Página Web Bluetooth para ler o estado e mudar a potência de um Vandy Vape Jackaroo Dual. Foi escrita de raiz a partir do [PROTOCOLO.md](PROTOCOLO.md), sem usar código do `vandy-control` nem da app oficial. É um só `index.html`, sem dependências, e pode ser instalada como app (PWA) que abre sem internet.
+Página Web Bluetooth para ler o estado e mudar a potência, a voltagem e o modo de um Vandy Vape Jackaroo Dual. Foi escrita de raiz a partir do [PROTOCOLO.md](PROTOCOLO.md), sem usar código do `vandy-control` nem da app oficial. É um só `index.html`, sem dependências, e pode ser instalada como app (PWA) que abre sem internet.
 
 ## Ficheiros
 
@@ -8,9 +8,12 @@ Página Web Bluetooth para ler o estado e mudar a potência de um Vandy Vape Jac
 |---|---|
 | `index.html` | A página: interface, protocolo e autotestes |
 | `manifest.webmanifest`, `icon.svg`, `icon-192.png`, `icon-512.png` | Instalação como app |
-| `sw.js` | Service worker: guarda os ficheiros para abrir sem internet |
+| `sw.js` | Service worker: a página vem da rede quando há internet; sem internet, abre a cópia guardada |
 | `PROTOCOLO.md` | Análise do protocolo: o que está confirmado no mod e o que é suposição |
+| `dev/` | Versão de desenvolvimento, em `/dev/` |
 | `versoes/` | Versões de desenvolvimento anteriores à v1.0, só para referência |
+
+A v1.0 continua disponível na tag `v1.0`.
 
 ## Como publicar
 
@@ -22,26 +25,45 @@ O Web Bluetooth só funciona em **https://** (ou em `localhost`). Abrir o fichei
 2. No telemóvel, abre o endereço no **Chrome** (Android) com internet, pelo menos na primeira vez.
 3. Instala a app: Avançado → **Instalar no telemóvel**, ou menu do Chrome → *Adicionar ao ecrã principal*. Em Avançado → App deve aparecer "Disponível sem internet".
 
-**Quando publicares uma versão nova**, muda `VERSION` em `sw.js`. Assim os telemóveis descarregam os ficheiros novos em vez de usarem os que estão em cache.
+**Quando publicares uma versão nova**, muda `VERSION` em `sw.js` e o número da versão em Avançado → App, no `index.html`.
+
+- **Com internet**, a página vem sempre da rede.
+- **Sem internet**, abre a última cópia guardada.
+- **Vindo da v1.0** (que servia primeiro a cache), pode ser preciso abrir a app duas vezes até aparecer "Versão 1.1".
+- **Predefinições e preferências** ficam guardadas no telemóvel (`localStorage`) e passam de uma versão para a outra.
 
 Para testar no PC sem publicar, serve a pasta em localhost, por exemplo com `npx serve .`, e abre-a no Chrome.
 
 ## Como ligar ao mod
 
 1. Liga o Bluetooth do telemóvel e acorda o mod.
-2. Carrega em **Ligar** e escolhe o mod na lista do Chrome. O nome é o que deste ao mod, por exemplo "Estanislau".
+2. Carrega em **Ligar** e escolhe o mod na lista do Chrome. Aparece com o nome que lhe deste.
    - Se o mod não aparecer, ativa Avançado → "Mostrar todos os equipamentos BLE ao ligar".
-3. A página pede o estado (`02000000`) e o modo ativo (`36000027`), e mostra os watts, a resistência, os puffs e as duas baterias.
+3. Ao ligar, a página lê:
+   - o modo ativo, com `02000000`;
+   - os valores de WATTS, Volt e TC Ni, Ti e SS, com `02000012`, `02000011`, `02000018`, `02000019` e `0200001a`;
+   - outra vez o modo ativo, com `02000000`. Se for diferente do primeiro, bloqueia.
+
+   Enquanto não houver resposta ao primeiro `02000000`, os controlos ficam inativos.
 4. Se o mod pedir verificação, aparecem 4 dígitos. Confirma que são iguais aos do ecrã do mod antes de aceitar. No Jackaroo Dual testado, a verificação não foi pedida.
 
-**Mudar os watts.** Usa −1/+1, a barra deslizante, o campo "Ir para…" ou uma predefinição.
+**Mudar de modo.** Os botões no topo do Uso diário são **WATTS**, **Volt**, **TC SS**, **TC Ni** e **TC Ti**.
 
-- **Limites:** só inteiros de 5 a 188 W. Cada valor vai num só envio.
+- **De onde vêm os valores:** cada trama é feita com o último estado que o mod enviou desse modo nesta ligação. A página não inventa valores.
+- **TC:** copia os bytes 4–8 sem os alterar (temperatura, limite de watts e bytes 7–8) e mostra o aviso "Usa o modo do metal da tua coil. Kanthal não funciona em TC."
+- **Confirmação:** depois de mudar, a página lê o modo ativo e compara os valores (em TC, os bytes 4–8). Se algo não bater certo, bloqueia.
+- **Bypass:** aparece só em leitura.
+
+**Mudar o valor.** Usa −/+, a barra deslizante, o campo "Ir para…" ou uma predefinição.
+
+- **WATTS:** só inteiros de 5 a 188 W, com −1/+1.
+- **Volt:** de 0.50 a 8.00 V, com −0.1/+0.1. Com atomizador, mostra os watts estimados (V² / Ω) e avisa em destaque acima de 188 W.
+- **TC:** não há controlos de valor. A temperatura, o limite e os bytes 7–8 só se mudam no mod.
 - **Toques seguidos:** são juntados e só o valor final é enviado, cerca de 300 ms depois do último toque.
 - **Barra:** só envia quando a largas.
 - **Verificação:** depois de cada envio, a página lê o valor de volta. Se o mod devolver outro valor ou não responder em 4 s, **nenhum envio é feito** até desligares e voltares a ligar.
-- **Valor em grande:** é sempre o que o mod devolveu.
-- **Modo de testes** (Avançado, ligado por omissão): cada envio mostra a trama em hex e pede confirmação. Desligado, os envios são imediatos.
+- **Valor em grande:** é sempre o que o mod devolveu. A notificação `05` aparece como "recebido", mas a confirmação é sempre a leitura do estado.
+- **Modo de testes** (Avançado, ligado por omissão): cada envio mostra a trama em hex e pede confirmação. Desligado, os envios são imediatos, com as mesmas verificações.
 
 **Encontrar o mod:** o botão "Tocar som" envia `30000000`, e "Parar som" envia `300000ff`.
 
@@ -56,10 +78,14 @@ Todas as tramas passam por uma lista de comandos permitidos (`checkAllowed` em `
 | Trama | Para quê |
 |---|---|
 | `02000000`, `02000011`–`0200001A` | Ler o estado e os parâmetros de um modo |
-| `36000027` | Ler o modo ativo |
+| `36000027` | Pedido do modo ativo. A resposta `37` só fica no log: o byte 3 não é o modo (PROTOCOLO.md §1.17) |
 | `F600000000000000`, `F6000000000000FF`, `F6000000000000FE` | Responder à verificação de 4 dígitos |
-| `04 00 00 0M PP 00×13 CRC` | Mudar a potência: só M = `02`–`07` (modos de potência), PP = 5–188 W, CRC-16/MODBUS válido, restantes bytes a zero |
+| `04 00 00 02 PP 00×13 CRC` | WATTS: PP = 5–188 W |
+| `04 00 00 01 VV VV 00×12 CRC` | Volt: V × 100 em u16 LE, de 0.50 a 8.00 V |
+| `04 00 00 0M B4…B8 00×9 CRC` (M = `08`, `09`, `0A`) | TC Ni, Ti e SS, com os bytes 4–8 copiados do mod. Regras: temperatura de 200 a 600 °F ou de 100 a 315 °C, limite de 5 a 188 W e bytes 7–8 diferentes de 0 |
 | `30000000`, `300000ff` | Encontrar o mod: tocar e parar o som |
+
+Todas as tramas `04` precisam de CRC-16/MODBUS válido e dos bytes restantes a zero.
 
 **Bloqueados, e porquê:**
 
@@ -69,13 +95,16 @@ Todas as tramas passam por uma lista de comandos permitidos (`checkAllowed` em `
 | **`0e00004f5441`** (entrar em OTA) e **atualização de firmware (Nordic DFU)** | Um firmware errado ou interrompido pode inutilizar o mod. Não existe no código, e o comando de entrada em OTA está explicitamente nos autotestes de bloqueio. |
 | **Curvas de potência** (`12…`, `18…`, `1E…`, `24…`, `2A…` e leituras `14…`, `1A…`, `20…`, `26…`, `2C…`) | O formato não está confirmado (ver PROTOCOLO.md §1.5). Uma curva mal escrita muda o comportamento do disparo. |
 | **Temas** | Não há formato conhecido e podem usar o mesmo mecanismo do firmware, com o mesmo risco. Só serão considerados com confirmação explícita do risco e da compatibilidade. |
-| **Voltagem e temperatura** (`04` com M = `01` ou `08`–`0A`) | Fora do âmbito e não testados no mod. Os valores têm outra codificação. |
-| **Mudança de modo** (`03…`/`07…` enviados), `3600008A`, `fc`, `380000` e qualquer outro | Não são necessários e o efeito não está confirmado. |
-| Potência fora de 5–188 W ou não inteira | São os limites do mod. Fora deles, a página recusa antes de montar a trama. |
+| **Bypass** (`04` com M = `0B`, e a leitura `0200001B`) | Só leitura: o Bypass nunca é enviado. |
+| **Modos `03`–`07`** | Não existem no Jackaroo Dual. |
+| **Alterar a temperatura, o limite ou os bytes 7–8 em TC** | Não há controlos para isso. Os bytes 7–8 parecem ser o TCR, mas é só uma hipótese (PROTOCOLO.md §1.16). |
+| `3600008A`, `fc`, `380000` e qualquer outro | Não são necessários e o efeito não está confirmado. |
+| Valores fora dos limites ou não inteiros | A página recusa antes de montar a trama, e a lista de permitidos recusa outra vez. |
 
 ## Estado
 
-- **v1.0:** confirmada a funcionar no mod real (Jackaroo Dual), em 2026-12-22.
+- **v1.0:** potência em WATTS. Confirmada a funcionar no mod real (Jackaroo Dual) em 2026-12-22.
+- **v1.1:** mudança de modo entre WATTS, Volt e TC SS, Ni e Ti, e Volt com −/+ e barra. Testada no mod real como dev-modos-6 em 2026-12-22.
 - O que está confirmado no mod e o que ainda falta verificar estão em [PROTOCOLO.md §1.10](PROTOCOLO.md).
 
 Projeto pessoal, sem ligação à Vandy Vape. Usa por tua conta e risco.
