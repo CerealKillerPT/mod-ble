@@ -316,6 +316,7 @@ Esta trama é agora um autoteste da página (`index.html`).
 | `36000027` → `37 00 00 02 0a 00…` com o mod em TC SS | 🔴 **o byte 3 NÃO é o modo ativo**: é `02` com o mod em TC SS. ⚠️ Hipótese: o byte 4 é o modo. Desde a dev-modos-6, a página não usa o `37` (§1.17) |
 | `04 …` → `05 00 00 00×15 61 29` | 🟢 o mod indica que recebeu o comando `04`; igual nas 6 vezes (§1.17) |
 | `04` muda o modo: WATTS, Volt, TC SS, TC Ni e TC Ti, com os bytes 4–8 iguais depois do envio | 🟢 confirmado no mod real (§1.17) |
+| Ler `02000012`, `02000011`, `02000018`, `02000019` e `0200001a` não muda o modo ativo | 🟢 confirmado no mod real, com o mod em TC SS (§1.18) |
 | `0200001X` → `03 …` do modo X com o valor atual | 🟢 funcionou; byte 3 ❓ |
 | `04 00 00 0M PP 00×13 CRC`, 5–188 W, num só envio | 🟢 confirmado (modo em uso) |
 | `04 00 00 02 …` / `04 00 00 01 …` mudam o modo ativo entre WATTS e Volt | 🟢 confirmado (§1.14) |
@@ -520,6 +521,21 @@ A proposta mantém o valor principal, o byte 6 e os bytes 7–8 tal como o mod o
   - o byte 3 é o código do modo (`0a`/`08`/`09`), igual ao das notificações `07` do registo (§1.12);
   - os bytes 4–8 são iguais aos das tramas `04` enviadas (§1.16): temperatura 450 °F, limite 50 W e bytes 7–8 = 1100 / 6500 / 4000;
   - os bytes 9–17 também são iguais aos do registo: 9,99 Ω (sem atomizador), 78 530 puffs e baterias 3/6 e 6/6.
+
+---
+
+### 1.18 dev-modos-6 no mod real e passagem a v1.1 🟢 (2026-12-22)
+
+- 🟢 **A dev-modos-6 passou no mod real** (teste do utilizador). Com o mod em **TC SS**, as leituras ao ligar correram assim:
+  - `02000000` → TC SS;
+  - os **5 modos foram lidos**: `02000012` WATTS, `02000011` Volt, `02000018` TC Ni, `02000019` TC Ti e `0200001a` TC SS;
+  - `02000000` no fim → continua **TC SS**. As leituras de parâmetros **não mudam o modo ativo**.
+- Isto confirma também que a página já não se engana com o `37` (§1.17): com o mod em TC SS, mostrou TC SS.
+- **v1.1 (estável):** é a dev-modos-6 sem as etiquetas de desenvolvimento, com estas diferenças:
+  - os botões de TC também funcionam com o "Modo de testes" desligado, com as mesmas verificações dos bytes 4–8;
+  - ao entrar em TC aparece um aviso curto: "Usa o modo do metal da tua coil. Kanthal não funciona em TC.";
+  - service worker com rede primeiro para a página e `cache:"reload"` ao instalar.
+- **Continua igual:** o Bypass só em leitura e nenhum controlo para os bytes 7–8.
 
 ---
 

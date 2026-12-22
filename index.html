@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#111315">
-<title>Mod BLE — potência</title>
+<title>Mod BLE</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -133,13 +133,14 @@
         <button id="btnMode02" class="segbtn" aria-pressed="false" disabled>WATTS</button>
         <button id="btnMode01" class="segbtn" aria-pressed="false" disabled>Volt</button>
       </div>
-      <div class="seg seg3" role="group" aria-label="Modos TC (só com o Modo de testes)" style="margin-top:8px">
+      <div class="seg seg3" role="group" aria-label="Modos TC" style="margin-top:8px">
         <button id="btnMode0a" class="segbtn" aria-pressed="false" disabled>TC SS</button>
         <button id="btnMode08" class="segbtn" aria-pressed="false" disabled>TC Ni</button>
         <button id="btnMode09" class="segbtn" aria-pressed="false" disabled>TC Ti</button>
       </div>
       <div class="muted" id="modeHint" style="font-size:.85rem; margin-top:6px"></div>
       <div id="modeMsg" class="banner hidden" style="margin-top:8px; text-align:left"></div>
+      <div id="tcWarn" class="banner warn hidden" role="note" style="margin-top:8px; text-align:left">Usa o modo do metal da tua coil. Kanthal não funciona em TC.</div>
       <details style="margin-top:8px"><summary class="muted">Bypass (só leitura)</summary><div class="roList" id="roModes"></div></details>
     </section>
 
@@ -233,7 +234,7 @@
 
     <section>
       <h2>Mudança de modo — tramas</h2>
-      <p class="muted" style="margin:0 0 6px">Feitas com o último estado que o mod enviou desse modo nesta ligação. TC copia os bytes 4–8 sem os alterar (temperatura, limite de watts e bytes 7–8, que se supõe serem o TCR) e só envia com o “Modo de testes”. Bypass nunca é enviado.</p>
+      <p class="muted" style="margin:0 0 6px">Feitas com o último estado que o mod enviou desse modo nesta ligação. TC copia os bytes 4–8 sem os alterar (temperatura, limite de watts e bytes 7–8, que se supõe serem o TCR) e compara-os depois do envio. Bypass nunca é enviado.</p>
       <div id="modeFrames" class="mono hexbox" style="white-space:pre-wrap">—</div>
       <h2 style="margin-top:14px">Leituras ao ligar</h2>
       <div id="initInfo" class="mono hexbox" style="white-space:pre-wrap">—</div>
@@ -256,7 +257,7 @@
 
     <section>
       <h2>App</h2>
-      <p class="muted" style="margin:0 0 4px">Versão 1.0</p>
+      <p class="muted" style="margin:0 0 4px; font-size:.8rem">Versão <span id="appVer">1.1</span></p>
       <p class="muted" id="pwaInfo" style="margin:0 0 8px">—</p>
       <button id="btnInstall" class="hidden">Instalar no telemóvel</button>
     </section>
@@ -658,6 +659,7 @@ if (typeof module !== "undefined") module.exports = { Core, runSelfTests };
     reading: false,         // leituras ao ligar em curso
     activeConfirmed: false, // já houve resposta 03 a 02000000 nesta ligação (sem ela, os controlos de valor ficam inativos)
     ackCount: 0,            // tramas 05 (o mod recebeu um 04)
+    tcWarnedFor: null,      // modo TC para o qual o aviso já foi registado no log
     expect: null,           // pedido à espera de resposta: { active } ou { param }, resolve, timer
     askChain: Promise.resolve(),
     sendChain: Promise.resolve(),
@@ -1088,11 +1090,12 @@ if (typeof module !== "undefined") module.exports = { Core, runSelfTests };
 
   // ---------- Mudança de modo: WATTS (02), Volt (01) e TC (0a, 08, 09) ----------
   // A trama vem SEMPRE do último estado que o mod enviou desse modo nesta ligação (state.statusByMode,
-  // limpo ao ligar). TC (08/09/0a): copia os bytes 4–8 sem os alterar (temperatura, limite de watts, bytes 7–8) e só funciona
-  // com o "Modo de testes" ligado. Bypass (0b) só aparece em leitura. Tudo passa por checkAllowed.
-  // WATTS/Volt: com o "Modo de testes" ligado pede confirmação; desligado, muda logo. Depois lê sempre 02000000.
+  // limpo ao ligar). TC (08/09/0a): copia os bytes 4–8 sem os alterar (temperatura, limite de watts, bytes 7–8) e
+  // compara-os depois do envio. Bypass (0b) só aparece em leitura. Tudo passa por checkAllowed.
+  // Com o "Modo de testes" ligado pede confirmação; desligado, muda logo. Depois lê sempre 02000000.
   const SWITCHABLE = [0x02, 0x01, 0x0a, 0x08, 0x09];
   const isTc = m => C.TC_MODES.includes(m);
+  const TC_WARNING = "Usa o modo do metal da tua coil. Kanthal não funciona em TC.";
   function modeMsg(kind, text) { const el = $("modeMsg"); el.className = `banner ${kind}`; el.textContent = text; }
   // Texto dos bytes 4–8 de TC: temperatura, limite de watts (confirmado) e bytes 7–8 (hipótese: TCR).
   function tcText(b) { const t = C.tcFields(b); return `${t.temp} ${t.unit || "?"} · ${t.watts} W · bytes 7–8 = ${t.tcr} (TCR?)`; }
@@ -1117,7 +1120,6 @@ if (typeof module !== "undefined") module.exports = { Core, runSelfTests };
       else if (!state.activeConfirmed) why = "a confirmar o modo ativo (02000000)…";
       else if (active) why = "";
       else if (r.why) why = r.why;
-      else if (isTc(m) && !state.testMode) why = "só com o “Modo de testes” ligado.";
       else if (state.locked) why = "envios bloqueados.";
       else if (state.reading) why = "a ler os valores do mod…";
       else if (state.modeBusy || W.running) why = "envio em curso…";
@@ -1130,6 +1132,11 @@ if (typeof module !== "undefined") module.exports = { Core, runSelfTests };
     $("modeFrames").textContent = frames.join("\n");
     const bp = state.statusByMode[0x0b];
     $("roModes").innerHTML = `<div><span>${C.MODES[0x0b].name}${state.activeMode === 0x0b ? " (ativo)" : ""}</span><span>${bp && bp.complete ? bp.valueText : "—"} · só leitura</span></div>`;
+    // Aviso curto enquanto o modo ativo for TC.
+    const tcNow = c && state.activeConfirmed && isTc(state.activeMode);
+    $("tcWarn").classList.toggle("hidden", !tcNow);
+    if (tcNow && state.tcWarnedFor !== state.activeMode) { state.tcWarnedFor = state.activeMode; log("INFO", `aviso TC: ${TC_WARNING}`); }
+    if (!tcNow) state.tcWarnedFor = null;
     // Em TC: mostra o limite de watts e os bytes 7–8 do modo ativo (só leitura; nenhum controlo para 7–8).
     const a = state.statusByMode[state.activeMode];
     $("tcInfo").textContent = c && isTc(state.activeMode) && a && a.complete ? `Limite ${a.tcWatts} W · bytes 7–8 = ${a.tcr} (TCR? hipótese) · só leitura` : "";
@@ -1149,7 +1156,6 @@ if (typeof module !== "undefined") module.exports = { Core, runSelfTests };
   async function switchMode(m) {
     if (!SWITCHABLE.includes(m)) { log("BLOQ", `mudança para 0x${hexId(m)} não permitida`); return; }
     if (!state.connected || !state.activeConfirmed || state.locked || state.modeBusy || state.reading || W.running) return;
-    if (isTc(m) && !state.testMode) { modeMsg("bad", "TC só com o “Modo de testes” ligado: nada enviado."); return; }
     const r = modeFrameFor(m);
     if (!r.frame) { log("BLOQ", `${modeName(m)}: ${r.why}`); modeMsg("bad", `Bloqueado — ${modeName(m)}: ${r.why}`); return; }
     const from = modeName(state.activeMode), desc = stateText(m, r.st);
@@ -1157,7 +1163,7 @@ if (typeof module !== "undefined") module.exports = { Core, runSelfTests };
     state.modeBusy = true; cancelTaps(); W.wanted = null; refreshUi();
     try {
       if (state.testMode) {
-        const yes = await askConfirm(`${label} — modo de testes${m === 0x01 ? estimateNote(m, ADJ[m].get(r.st)) : ""}`, [r.frame]);
+        const yes = await askConfirm(`${label} — modo de testes${m === 0x01 ? estimateNote(m, ADJ[m].get(r.st)) : ""}${isTc(m) ? " — " + TC_WARNING : ""}`, [r.frame]);
         if (!yes) { log("INFO", "mudança de modo cancelada"); modeMsg("warn", "Cancelado."); return; }
         if (!state.connected || state.locked) return;
       }
@@ -1346,8 +1352,9 @@ if (typeof module !== "undefined") module.exports = { Core, runSelfTests };
   $("btnInstall").onclick = async () => { if (!installPrompt) return; installPrompt.prompt(); await installPrompt.userChoice; installPrompt = null; $("btnInstall").classList.add("hidden"); };
   const secure = location.protocol === "https:" || ["localhost", "127.0.0.1"].includes(location.hostname);
   if ("serviceWorker" in navigator && secure) {
-    navigator.serviceWorker.register("sw.js")
-      .then(() => { $("pwaInfo").textContent = "Disponível sem internet (service worker ativo)."; })
+    // updateViaCache:"none": o próprio sw.js nunca vem da cache HTTP; update() procura já uma versão nova.
+    navigator.serviceWorker.register("sw.js", { updateViaCache: "none" })
+      .then(reg => { reg.update().catch(() => {}); $("pwaInfo").textContent = "Disponível sem internet (service worker ativo). Com internet, a página vem sempre da rede."; })
       .catch(e => { $("pwaInfo").textContent = `Service worker não registado: ${e.message}`; });
   } else {
     $("pwaInfo").textContent = "Para instalar e usar sem internet, abra a página a partir de um endereço https://.";
