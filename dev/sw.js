@@ -5,7 +5,7 @@
 // Ao publicar, mude VERSION (e APP_VERSION no index.html, que é o que aparece no topo).
 // /dev/look/ (propostas de visual) fica fora: nem é guardada nem substitui o index.html em cache.
 // Cache própria da versão dev: o prefixo não coincide com o da v1.0 ("mod-ble-1…").
-const VERSION = "mod-ble-dev-modos-6-look";
+const VERSION = "mod-ble-dev-a-1";
 const FILES = ["./", "./index.html", "./manifest.webmanifest", "./icon.svg", "./icon-192.png", "./icon-512.png"];
 
 self.addEventListener("install", event => {
