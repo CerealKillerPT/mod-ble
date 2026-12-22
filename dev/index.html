@@ -38,7 +38,7 @@
   .power { text-align: center; }
   .power .mode { color: var(--muted); font-size: .9rem; min-height: 1.3em; }
   .power .dial { display: grid; grid-template-columns: 76px 1fr 76px; align-items: center; gap: 8px; margin: 6px 0 2px; }
-  .power .big { font-size: clamp(3.2rem, 17vw, 5rem); font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; }
+  .power .big { white-space: nowrap; font-size: clamp(2.8rem, 15vw, 5rem); font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; }
   .power .big small { font-size: .38em; font-weight: 600; color: var(--muted); margin-left: 4px; }
   .power .step { height: 76px; font-size: 1.5rem; font-weight: 700; border-radius: 18px; }
   .power .wanted { color: var(--warn); font-size: .9rem; min-height: 1.3em; margin-top: 4px; }
@@ -59,11 +59,10 @@
   .bars span.on { background: var(--ok); }
   .bars.low span.on { background: var(--warn); }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; }
-  .modegrid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-  .modebtn { display: flex; flex-direction: column; align-items: stretch; gap: 4px; text-align: left; padding: 10px; }
-  .modebtn .mname { font-weight: 700; font-size: 1.05rem; }
-  .modebtn .mhint { font-size: .8rem; opacity: .85; font-weight: 400; }
-  .modebtn .mhex { font-family: ui-monospace, monospace; font-size: .68rem; word-break: break-all; opacity: .8; font-weight: 400; }
+  .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .segbtn { font-size: 1.1rem; font-weight: 700; padding: 12px; }
+  .segbtn.on, .segbtn.on:disabled { background: var(--accent, #2f6feb); border-color: var(--accent, #2f6feb); color: #fff; opacity: 1; }
+  .power .est { color: var(--muted); font-size: .9rem; min-height: 1.2em; margin-top: 2px; }
   .roList { display: grid; gap: 4px; margin-top: 10px; font-size: .9rem; }
   .roList div { display: flex; justify-content: space-between; gap: 8px; border-top: 1px dashed var(--line, #444); padding-top: 4px; }
   .chip { display: inline-flex; align-items: center; border: 1px solid #3a4047; border-radius: 999px; overflow: hidden; }
@@ -88,7 +87,7 @@
 <body>
 <main>
   <header>
-    <h1>Mod BLE <span class="pill testpill">dev</span> <span class="pill testpill" id="appVer" title="Versão desta página">dev-modos-2</span></h1>
+    <h1>Mod BLE <span class="pill testpill">dev</span> <span class="pill testpill" id="appVer" title="Versão desta página">dev-modos-3</span></h1>
     <div class="row">
       <span id="connState" class="pill pill-off">desligado</span>
       <button id="btnConnect" class="primary">Ligar</button>
@@ -96,7 +95,7 @@
     </div>
   </header>
 
-  <div class="banner warn">Versão de desenvolvimento (ramo feature/registo-modos). Para uso diário, use a v1.0 em <a href="../" style="color:inherit">../</a>. Novo: botões de modo WATTS e Volt (só com o "Modo de testes" ligado). TC e Bypass só em leitura.</div>
+  <div class="banner warn">Versão de desenvolvimento (ramo feature/registo-modos). Para uso diário, use a v1.0 em <a href="../" style="color:inherit">../</a>. Modos WATTS e Volt, −/+ 0.1 V e watts estimados. TC e Bypass só em leitura.</div>
 
   <div id="noBt" class="banner bad hidden">Este browser não tem Web Bluetooth. Use o Chrome (Android ou PC), numa página https:// ou localhost.</div>
   <div id="lockBanner" class="banner bad hidden"></div>
@@ -129,6 +128,16 @@
 
   <!-- ===================== USO DIÁRIO ===================== -->
   <div id="paneDaily" style="display:grid; gap:12px">
+    <section id="modeTop">
+      <div class="seg" role="group" aria-label="Modo">
+        <button id="btnMode02" class="segbtn" aria-pressed="false" disabled>WATTS</button>
+        <button id="btnMode01" class="segbtn" aria-pressed="false" disabled>Volt</button>
+      </div>
+      <div class="muted" id="modeHint" style="font-size:.85rem; margin-top:6px"></div>
+      <div id="modeMsg" class="banner hidden" style="margin-top:8px; text-align:left"></div>
+      <details style="margin-top:8px"><summary class="muted">TC e Bypass (só leitura)</summary><div class="roList" id="roModes"></div></details>
+    </section>
+
     <section class="power">
       <div class="mode" id="mMode">Sem ligação</div>
       <div class="dial">
@@ -137,23 +146,14 @@
         <button class="step" id="btnPlus" disabled aria-label="Mais 1 watt">+1</button>
       </div>
       <div class="wanted" id="mWanted" aria-live="polite"></div>
+      <div class="est" id="mEst"></div>
+      <div id="estWarn" class="banner bad hidden" role="alert" style="margin-top:6px; font-weight:700"></div>
       <div class="slider">
         <input type="range" id="slWatts" min="5" max="188" step="1" value="5" disabled aria-label="Potência em watts">
         <span id="slLabel">—</span>
       </div>
       <div style="margin-top:8px"><span id="testPill" class="pill testpill hidden">modo de testes: confirma cada envio</span></div>
       <div id="powerMsg" class="banner hidden" style="margin-top:10px; text-align:left"></div>
-    </section>
-
-    <section id="modeSection">
-      <h2>Modo <span class="pill testpill">teste</span></h2>
-      <p class="muted" style="margin:0 0 10px">Só WATTS e Volt. Cada trama é feita com o último estado que o mod enviou desse modo <b>nesta ligação</b> e só é enviada com o “Modo de testes” ligado, depois de confirmar. A seguir a página pede <span class="mono">02000000</span> e mostra o que o mod fez.</p>
-      <div class="modegrid">
-        <button class="modebtn" id="btnMode02" data-mode="2" disabled><span class="mname">WATTS</span><span class="mhint" id="hintMode02">—</span><span class="mhex" id="hexMode02"></span></button>
-        <button class="modebtn" id="btnMode01" data-mode="1" disabled><span class="mname">Volt</span><span class="mhint" id="hintMode01">—</span><span class="mhex" id="hexMode01"></span></button>
-      </div>
-      <div class="roList" id="roModes"></div>
-      <div id="modeMsg" class="banner hidden" style="margin-top:10px; text-align:left"></div>
     </section>
 
     <section>
@@ -220,9 +220,17 @@
       </div>
       <details style="margin-top:12px">
         <summary class="muted">Ler parâmetros de outro modo</summary>
-        <p class="muted">A app original só pedia os parâmetros do modo <b>ativo</b>. Não está confirmado que pedir os de outro modo não mude o modo no mod.</p>
+        <p class="muted">A app original só pedia os parâmetros do modo <b>ativo</b>. A página trata estas respostas como leituras (não mudam o modo ativo no ecrã). Ao ligar, verifica com 02000000 antes e depois que ler WATTS e Volt não muda o modo do mod.</p>
         <div class="row" id="advReads"></div>
       </details>
+    </section>
+
+    <section>
+      <h2>Mudança de modo — tramas</h2>
+      <p class="muted" style="margin:0 0 6px">Feitas com o último estado que o mod enviou desse modo nesta ligação. Só WATTS e Volt; TC e Bypass nunca são enviados.</p>
+      <div id="modeFrames" class="mono hexbox" style="white-space:pre-wrap">—</div>
+      <h2 style="margin-top:14px">Leituras ao ligar</h2>
+      <div id="initInfo" class="mono hexbox" style="white-space:pre-wrap">—</div>
     </section>
 
     <section>
@@ -242,7 +250,7 @@
 
     <section>
       <h2>App</h2>
-      <p class="muted" style="margin:0 0 4px">Versão dev — mudança de modo WATTS/Volt (depois da 1.0)</p>
+      <p class="muted" style="margin:0 0 4px">Versão dev-modos-3 — Modos WATTS e Volt, −/+ 0.1 V e watts estimados (depois da 1.0)</p>
       <p class="muted" id="pwaInfo" style="margin:0 0 8px">—</p>
       <button id="btnInstall" class="hidden">Instalar no telemóvel</button>
     </section>
@@ -320,6 +328,8 @@ const Core = (() => {
   }
 
   // 04 00 00 0M | PP | 13×00 | CRC LE  (20 bytes) — confirmado no mod real
+  // Watts estimados em Volt: V² / Ω. Sem atomizador (Ω ≥ 9,99 ou 0) não há estimativa.
+  function estimateWatts(centivolts, ohms) { return (ohms > 0 && ohms < 9.99) ? (centivolts / 100) ** 2 / ohms : null; }
   function isValidCentivolts(cv) { return Number.isInteger(cv) && cv >= VOLT_MIN_CV && cv <= VOLT_MAX_CV; }
 
   // 04 00 00 01 | V_lo V_hi | 12×00 | CRC LE  (20 bytes). V = volts × 100 (u16 LE), como o mod o reporta.
@@ -433,7 +443,7 @@ const Core = (() => {
     NUS_SERVICE, NUS_WRITE, NUS_NOTIFY, COMPANY_ID, CHUNK, CHUNK_DELAY_MS,
     WATTS_MIN, WATTS_MAX, MODES, FIND_START, FIND_STOP,
     toHex, fromHex, crc16modbus, withCrc, crcMatches, isValidWatts,
-    VOLT_MIN_CV, VOLT_MAX_CV, isValidCentivolts, buildVoltFrame, buildModeFrame,
+    VOLT_MIN_CV, VOLT_MAX_CV, isValidCentivolts, estimateWatts, buildVoltFrame, buildModeFrame,
     readRequestFor, buildPowerFrame, checkAllowed, parseFrame, sanitizePresets, modeChangeCode,
   };
 })();
@@ -528,6 +538,11 @@ function runSelfTests() {
   t("Bypass: 0200001b continua bloqueado", () => !allowed("0200001b") || "foi permitido");
   t("Bypass: 04 com modo 0b bloqueado", () => !C.checkAllowed(C.withCrc(Uint8Array.of(4,0,0,0x0b,50,0,0,0,0,0,0,0,0,0,0,0,0,0))).ok || "foi permitido");
   t("Modos 03–07 marcados como inexistentes neste mod", () => [3,4,5,6,7].every(m => C.MODES[m].absent) || "não");
+  t("Estimativa: 3.00 V em 0.26 Ω ≈ 34.6 W", () => eq(C.estimateWatts(300, 0.26).toFixed(1), "34.6"));
+  t("Estimativa: 8.00 V em 0.20 Ω = 320 W (acima de 188)", () => C.estimateWatts(800, 0.2) > C.WATTS_MAX || "não");
+  t("Estimativa: sem atomizador (9.99 Ω) → nenhuma", () => C.estimateWatts(300, 9.99) === null || "deu valor");
+  t("Volt: −/+ 0.1 V dentro dos limites (0.50 e 8.00 V passam, 0.40 e 8.10 V não)", () => [50, 800].every(C.isValidCentivolts) && ![40, 810].some(C.isValidCentivolts) || "falhou");
+  t("Volt: 2.90 V e 3.10 V (passo 0.1 a partir de 3.00) montam e passam", () => [290, 310].every(cv => C.checkAllowed(C.buildVoltFrame(cv)).ok) || "falhou");
   t("Notificação 330000ff = o som parou", () => eq(C.parseFrame(C.fromHex("330000ff")).kind, "findStopped"));
   t("Mudança espontânea 07 não conta como resposta", () => eq(C.parseFrame(C.withCrc(C.fromHex("07000002 3200 000000 e703 c23201 03 06"))).isReply, false));
 
@@ -561,10 +576,11 @@ if (typeof module !== "undefined") module.exports = { Core, runSelfTests };
     connected: false, locked: false,
     activeMode: null, statusByMode: {},
     testMode: true,
-    pending: null,          // { mode, target, resolve, timer }
     findPlaying: false,
     modeBusy: false,
-    modeWait: null,         // { mode|null, resolve, timer, sawActive }
+    reading: false,         // leituras ao ligar em curso
+    expect: null,           // pedido à espera de resposta: { active } ou { param, viaActive }, resolve, timer
+    askChain: Promise.resolve(),
     sendChain: Promise.resolve(),
   };
 
@@ -655,7 +671,7 @@ if (typeof module !== "undefined") module.exports = { Core, runSelfTests };
     const info = C.MODES[p.mode];
     $("mMode").textContent = info ? info.name : `modo 0x${p.mode.toString(16)}`;
     if (!p.complete) return;
-    if (info.kind === "power") $("mValue").innerHTML = `${p.watts}<small>W</small>`;
+    if (ADJ[p.mode]) $("mValue").innerHTML = ADJ[p.mode].big(ADJ[p.mode].get(p));
     else $("mValue").textContent = p.valueText;
     $("mRes").textContent = p.ohms >= 9.99 ? "— (sem atomizador)" : `${p.ohms.toFixed(2)} Ω`;
     $("mPuffs").textContent = p.puffs.toLocaleString("pt-PT");
@@ -676,11 +692,13 @@ if (typeof module !== "undefined") module.exports = { Core, runSelfTests };
     const c = state.connected;
     $("btnConnect").classList.toggle("hidden", c);
     $("btnDisconnect").classList.toggle("hidden", !c);
-    $("btnRefresh").disabled = !c;
+    $("btnRefresh").disabled = !c || state.reading;
     $("btnReadActive").disabled = !c || !C.MODES[state.activeMode] || !!C.MODES[state.activeMode].readOnly;
     document.querySelectorAll("#advReads button").forEach(b => b.disabled = !c);
-    const canPower = c && !state.locked && !!currentPowerStatus();
-    ["btnMinus", "btnPlus", "btnSetWatts", "slWatts"].forEach(id => $(id).disabled = !canPower);
+    const canAdj = c && !state.locked && !state.reading && !state.modeBusy && typeof currentAdj === "function" && !!currentAdj();
+    const canPower = canAdj && !!currentPowerStatus();   // campo W e predefinições: só em WATTS
+    ["btnMinus", "btnPlus", "slWatts"].forEach(id => $(id).disabled = !canAdj);
+    $("btnSetWatts").disabled = !canPower; $("inWatts").disabled = !canPower;
     $("testPill").classList.toggle("hidden", !state.testMode);
     if (typeof syncSlider === "function") { syncSlider(); showWanted(); }
     document.querySelectorAll("#presetList .go").forEach(b => b.disabled = !canPower);
@@ -710,18 +728,25 @@ if (typeof module !== "undefined") module.exports = { Core, runSelfTests };
     log("RX", `${C.toHex(f)}  — ${summary}`);
 
     if (p.kind === "status") {
+      const { asParam, hit, e } = matchExpect(p);
+      const prev = state.activeMode;
       state.statusByMode[p.mode] = p;
-      if (p.cmd === 0x07 || state.activeMode == null || p.isReply) state.activeMode = p.mode;
+      // O modo ativo só muda com 07 (mudança no mod) ou com uma resposta que não seja leitura de parâmetros.
+      if (p.cmd === 0x07 || (p.isReply && !asParam)) state.activeMode = p.mode;
+      if (prev !== null && prev !== state.activeMode) { log("INFO", `modo ativo: ${modeName(prev)} → ${modeName(state.activeMode)}`); if (!W.running) { cancelTaps(); W.wanted = null; } }
       if (p.mode === state.activeMode) renderStatus(p);
-      resolvePending(p);
-      resolveModeWait(p);
+      if (hit) { clearTimeout(e.timer); state.expect = null; e.resolve(p); }
     } else if (p.kind === "activeMode") {
       if (p.modeKnown) {
         state.activeMode = p.mode;
-        if (state.modeWait) state.modeWait.sawActive = p.mode;
-        if (state.modeWait && C.MODES[p.mode].readOnly && state.modeWait.mode == null) resolveModeWait({ kind: "status", isReply: true, complete: true, mode: p.mode, readOnlyActive: true });
+        const e = state.expect;
+        if (e && e.active) {   // o mod respondeu ao 02000000 com 37: o valor chega na leitura seguinte
+          if (C.MODES[p.mode].readOnly) { clearTimeout(e.timer); state.expect = null; e.resolve({ kind: "status", isReply: true, complete: true, mode: p.mode, readOnlyActive: true }); }
+          else { e.active = false; e.param = p.mode; e.viaActive = true; }
+        }
         $("mMode").textContent = C.MODES[p.mode].name;
-        if (!C.MODES[p.mode].readOnly) send(C.readRequestFor(p.mode), "ler parâmetros do modo ativo");
+        // Durante as leituras ao ligar, a página já pede WATTS e Volt; só lê aqui se o 37 respondeu a um 02000000.
+        if (!C.MODES[p.mode].readOnly && (!state.reading || (e && e.viaActive))) send(C.readRequestFor(p.mode), "ler parâmetros do modo ativo");
         else log("INFO", `modo ativo ${C.MODES[p.mode].name}: só leitura, nada é pedido`);
       } else log("AVISO", `modo ativo desconhecido 0x${p.mode.toString(16)}`);
     } else if (p.kind === "verifyCode") {
@@ -788,60 +813,122 @@ if (typeof module !== "undefined") module.exports = { Core, runSelfTests };
   $("btnVerifyOk").onclick = () => { $("verifyBox").classList.add("hidden"); send(C.fromHex("F600000000000000"), "verificação: aceitar"); };
   $("btnVerifyNo").onclick = () => { $("verifyBox").classList.add("hidden"); send(C.fromHex("F6000000000000FF"), "verificação: recusar"); };
 
-  // ---------- Mudança de potência ----------
-  // Fluxo: o pedido mais recente fica em W.wanted. Um único "trabalhador" envia-o (uma trama 04),
-  // lê o valor de volta (0200001X) e compara. Pedidos que chegam entretanto substituem W.queued.
+  // ---------- Potência (WATTS) e voltagem (Volt) ----------
+  // Fluxo: o pedido mais recente fica em W.wanted, na unidade do modo (W, ou centésimos de V em Volt).
+  // Um único "trabalhador" envia-o (uma trama 04), lê o valor de volta (0200001X) e compara.
   // O valor em grande vem SEMPRE da última trama de estado do mod, nunca do pedido.
+  // Em Volt, a barra e o −/+ só trabalham em volts; os watts estimados (V²/Ω) são só informação.
   const TAP_DEBOUNCE_MS = 300;
-  const W = { wanted: null, queued: null, running: false, debounce: null, dragging: false };
-
-  function resolvePending(p) {
-    const ps = state.pending;
-    // Só uma resposta 03 do modo em causa conta; uma mudança espontânea 07 não.
-    if (!ps || !p.isReply || p.mode !== ps.mode || !p.complete) return;
-    clearTimeout(ps.timer);
-    state.pending = null;
-    ps.resolve(p.watts);
+  const W = { wanted: null, mode: null, queued: null, running: false, debounce: null, dragging: false, dragMode: null };
+  const vtxt = cv => (cv / 100).toFixed(2);
+  const ADJ = {
+    0x02: { name: "WATTS", get: s => s.watts, frame: v => C.buildPowerFrame(0x02, v), valid: C.isValidWatts,
+            min: C.WATTS_MIN, max: C.WATTS_MAX, step: 1, fmt: v => `${v} W`, big: v => `${v}<small>W</small>`,
+            minus: "−1", plus: "+1", minusAria: "Menos 1 watt", plusAria: "Mais 1 watt", sliderAria: "Potência em watts",
+            limits: `${C.WATTS_MIN}–${C.WATTS_MAX} W` },
+    0x01: { name: "Volt", get: s => s.raw45, frame: v => C.buildVoltFrame(v), valid: C.isValidCentivolts,
+            min: C.VOLT_MIN_CV, max: C.VOLT_MAX_CV, step: 10, fmt: v => `${vtxt(v)} V`, big: v => `${vtxt(v)}<small>V</small>`,
+            minus: "−0.1", plus: "+0.1", minusAria: "Menos 0,1 volt", plusAria: "Mais 0,1 volt", sliderAria: "Voltagem em volts",
+            limits: `${vtxt(C.VOLT_MIN_CV)}–${vtxt(C.VOLT_MAX_CV)} V` },
+  };
+  const modeName = m => (C.MODES[m] ? C.MODES[m].name : `0x${hexId(m)}`);
+  function hexId(m) { return m.toString(16).padStart(2, "0"); }
+  function currentAdj() {
+    const m = state.activeMode, a = ADJ[m], s = state.statusByMode[m];
+    return a && s && s.complete ? { m, a, s, v: a.get(s) } : null;
   }
-  function waitForReport(mode) {
-    return new Promise(resolve => {
-      state.pending = { mode, resolve, timer: setTimeout(() => { if (state.pending && state.pending.resolve === resolve) state.pending = null; resolve(null); }, VERIFY_TIMEOUT_MS) };
+
+  // ---------- Pedidos com resposta esperada (um de cada vez) ----------
+  // {active:true}: resposta a 02000000, que diz o modo ativo.
+  // {param:M}: resposta a 0200001M. Conta como leitura de parâmetros e NÃO muda o modo ativo na página,
+  // mesmo que o byte 3 da resposta venha 0M em vez de 1M.
+  function cancelExpect() { const e = state.expect; if (e) { clearTimeout(e.timer); state.expect = null; e.resolve(null); } }
+  function ask(frame, label, expect) {
+    const job = () => new Promise(resolve => {
+      const e = { ...expect, resolve, timer: null };
+      e.timer = setTimeout(() => { if (state.expect === e) state.expect = null; resolve(null); }, VERIFY_TIMEOUT_MS);
+      state.expect = e;
+      send(frame, label).then(ok => { if (!ok) { clearTimeout(e.timer); if (state.expect === e) state.expect = null; resolve(null); } });
     });
+    const p = state.askChain.then(job, job);
+    state.askChain = p.catch(() => {});
+    return p;
+  }
+  // Chamado no onNotify para cada trama de estado. Devolve se a trama é leitura de parâmetros.
+  function matchExpect(p) {
+    const e = state.expect;
+    let asParam = p.isParamReply, hit = false;
+    if (e && p.isReply && p.complete) {
+      if (e.param != null && p.mode === e.param) { hit = true; asParam = !e.viaActive; }
+      else if (e.active && !p.isParamReply) hit = true;
+    }
+    return { asParam, hit, e };
+  }
+
+  // ---------- Valor em grande, estimativa e barra ----------
+  function renderEstimate() {
+    const el = $("mEst"), warn = $("estWarn"), cur = currentAdj();
+    if (!cur || cur.m !== 0x01) { el.textContent = ""; warn.classList.add("hidden"); return; }
+    const shown = (W.dragging && W.dragMode === 0x01) ? Number(sl.value) : (W.wanted != null && W.mode === 0x01 ? W.wanted : cur.v);
+    const est = C.estimateWatts(shown, cur.s.ohms);
+    if (est == null) { el.textContent = "Sem atomizador: não há watts estimados."; warn.classList.add("hidden"); return; }
+    el.textContent = `≈ ${est.toFixed(1)} W estimados (V² / Ω: ${vtxt(shown)} V, ${cur.s.ohms.toFixed(2)} Ω)`;
+    const over = est > C.WATTS_MAX;
+    warn.classList.toggle("hidden", !over);
+    if (over) warn.textContent = `⚠ ATENÇÃO: ≈ ${Math.round(est)} W estimados com ${vtxt(shown)} V e ${cur.s.ohms.toFixed(2)} Ω — acima de ${C.WATTS_MAX} W.`;
+  }
+  function estimateNote(m, v) {
+    if (m !== 0x01) return "";
+    const s = state.statusByMode[0x01]; const est = s ? C.estimateWatts(v, s.ohms) : null;
+    if (est == null) return "";
+    return ` — ≈ ${est.toFixed(1)} W estimados${est > C.WATTS_MAX ? ` (ACIMA DE ${C.WATTS_MAX} W)` : ""}`;
   }
   function showWanted() {
-    const s = currentPowerStatus();
-    const w = W.wanted;
-    $("mWanted").textContent = (w != null && (!s || s.watts !== w)) ? `a pedir ${w} W…` : "";
+    const cur = currentAdj(), w = W.wanted;
+    const show = w != null && cur && W.mode === cur.m && cur.v !== w;
+    $("mWanted").textContent = show ? `a pedir ${cur.a.fmt(w)}…` : "";
+    renderEstimate();
   }
 
-  function powerBlockReason() {
+  function adjBlockReason() {
     if (!state.connected) return "Sem ligação.";
     if (state.locked) return "Envios bloqueados. Desligue e volte a ligar.";
+    if (state.reading) return "A ler os valores do mod…";
     if (state.modeBusy) return "Há uma mudança de modo em curso.";
-    if (!currentPowerStatus()) return "O modo ativo não é WATTS (02) ou ainda não há leitura do valor atual.";
+    if (!currentAdj()) return "O modo ativo não é WATTS nem Volt, ou ainda não há leitura do valor atual.";
     return null;
   }
-  function validTarget(target) {
-    if (!Number.isInteger(target)) { powerMsg("bad", "Indique um número inteiro de watts."); return false; }
-    if (!C.isValidWatts(target)) { log("BLOQ", `${target} W fora de ${C.WATTS_MIN}–${C.WATTS_MAX} W`); powerMsg("bad", `Bloqueado: ${target} W está fora de ${C.WATTS_MIN}–${C.WATTS_MAX} W.`); return false; }
+  function validTarget(a, target) {
+    if (!Number.isInteger(target)) { powerMsg("bad", "Valor inválido."); return false; }
+    if (!a.valid(target)) { log("BLOQ", `${a.fmt(target)} fora de ${a.limits}`); powerMsg("bad", `Bloqueado: ${a.fmt(target)} está fora de ${a.limits}.`); return false; }
     return true;
   }
 
-  // Pede um valor (barra, campo, predefinição ou fim dos toques). Vai direto, num só envio.
-  function requestWatts(target) {
-    const why = powerBlockReason();
+  // Pede um valor para o modo forMode (barra, −/+, campo, predefinição). Vai direto, num só envio.
+  // Se o modo ativo já não for forMode, não envia: um valor em W nunca é usado como volts, nem ao contrário.
+  function requestValue(target, forMode) {
+    const why = adjBlockReason();
     if (why) { powerMsg("bad", why); return; }
-    if (!validTarget(target)) { W.wanted = null; showWanted(); return; }
-    W.wanted = target; showWanted();
+    const { m, a } = currentAdj();
+    if (forMode !== m) { log("BLOQ", `pedido para ${modeName(forMode)}, mas o modo ativo é ${modeName(m)}`); powerMsg("bad", "O modo mudou entretanto; nada enviado."); W.wanted = null; showWanted(); return; }
+    if (W.running && W.mode !== m) { powerMsg("bad", "Há um envio de outro modo em curso."); return; }
+    if (!validTarget(a, target)) { W.wanted = null; showWanted(); return; }
+    W.wanted = target; W.mode = m; showWanted();
     if (W.running) { W.queued = target; return; }
     runWorker(target);
+  }
+  // Campo "Ir para…" e predefinições: só em WATTS.
+  function requestWatts(target) {
+    if (state.activeMode !== 0x02) { powerMsg("bad", "As predefinições e o campo em W só funcionam no modo WATTS."); return; }
+    if (!Number.isInteger(target)) { powerMsg("bad", "Indique um número inteiro de watts."); return; }
+    requestValue(target, 0x02);
   }
 
   async function runWorker(first) {
     W.running = true; refreshUi();
     try {
       let next = first;
-      while (next != null && state.connected && !state.locked) {
+      while (next != null && state.connected && !state.locked && state.activeMode === W.mode) {
         W.queued = null;
         await sendOne(next);
         next = W.queued;
@@ -854,41 +941,40 @@ if (typeof module !== "undefined") module.exports = { Core, runSelfTests };
   }
 
   async function sendOne(target) {
-    const s = currentPowerStatus();
-    if (!s) { powerMsg("bad", "O modo ativo deixou de ser de potência; nada enviado."); return; }
-    if (s.watts === target) { powerMsg("ok", `O mod já está em ${target} W.`); return; }
-    const mode = state.activeMode;
-    const frame = C.buildPowerFrame(mode, target);
-    const label = `${C.MODES[mode].name}: ${s.watts} → ${target} W`;
+    const cur = currentAdj();
+    if (!cur || cur.m !== W.mode) { powerMsg("bad", "O modo ativo mudou; nada enviado."); return; }
+    const { m, a, v } = cur;
+    if (v === target) { powerMsg("ok", `O mod já está em ${a.fmt(target)}.`); return; }
+    let frame;
+    try { frame = a.frame(target); } catch (e) { log("BLOQ", `${a.name}: ${e.message}`); powerMsg("bad", `Bloqueado: ${e.message}`); return; }
+    const label = `${a.name}: ${a.fmt(v)} → ${a.fmt(target)}`;
     if (state.testMode) {
-      const yes = await askConfirm(`${label} (modo de testes)`, [frame]);
+      const yes = await askConfirm(`${label} (modo de testes)${estimateNote(m, target)}`, [frame]);
       if (!yes) { log("INFO", "envio cancelado pelo utilizador"); powerMsg("warn", "Cancelado."); return; }
-      if (!state.connected || state.locked) return;
+      if (!state.connected || state.locked || state.activeMode !== m) return;
     }
-    if (!(await send(frame, label))) { if (!state.locked) lock("o envio da potência falhou."); return; }
+    if (!(await send(frame, label))) { if (!state.locked) lock("o envio falhou."); return; }
     // Leitura de volta em segundo plano: a interface continua a aceitar toques.
     await sleep(300);
-    const report = waitForReport(mode);
-    if (!(await send(C.readRequestFor(mode), "ler valor após envio"))) {
-      if (state.pending) { clearTimeout(state.pending.timer); const r = state.pending.resolve; state.pending = null; r(null); }
-    }
-    const reported = await report;
-    if (reported === null) { lock(`o mod não devolveu o valor em ${VERIFY_TIMEOUT_MS / 1000} s (pedido ${target} W).`); powerMsg("bad", $("lockBanner").textContent); return; }
-    if (reported !== target) { lock(`pedido ${target} W, mas o mod devolveu ${reported} W.`); powerMsg("bad", $("lockBanner").textContent); return; }
-    log("INFO", `confirmado: o mod reporta ${reported} W`);
-    powerMsg("ok", `O mod confirmou ${reported} W.`);
+    const rep = await ask(C.readRequestFor(m), "ler valor após envio", { param: m });
+    if (!rep) { lock(`o mod não devolveu o valor em ${VERIFY_TIMEOUT_MS / 1000} s (pedido ${a.fmt(target)}).`); powerMsg("bad", $("lockBanner").textContent); return; }
+    const got = a.get(rep);
+    if (got !== target) { lock(`pedido ${a.fmt(target)}, mas o mod devolveu ${a.fmt(got)}.`); powerMsg("bad", $("lockBanner").textContent); return; }
+    log("INFO", `confirmado: o mod reporta ${a.fmt(got)}`);
+    powerMsg("ok", `O mod confirmou ${a.fmt(got)}.`);
   }
 
-  // −1/+1: junta os toques seguidos e envia só o valor final, ~300 ms depois do último.
+  // −/+: junta os toques seguidos e envia só o valor final, ~300 ms depois do último.
   function tap(delta) {
-    const why = powerBlockReason();
+    const why = adjBlockReason();
     if (why) { powerMsg("bad", why); return; }
-    const base = W.wanted ?? currentPowerStatus().watts;
-    const target = base + delta;
-    if (!C.isValidWatts(target)) { log("BLOQ", `${target} W fora de ${C.WATTS_MIN}–${C.WATTS_MAX} W`); powerMsg("bad", `Bloqueado: ${target} W está fora de ${C.WATTS_MIN}–${C.WATTS_MAX} W.`); return; }
-    W.wanted = target; showWanted();
+    const { m, a, v } = currentAdj();
+    const base = (W.wanted != null && W.mode === m) ? W.wanted : v;
+    const target = base + delta * a.step;
+    if (!a.valid(target)) { log("BLOQ", `${a.fmt(target)} fora de ${a.limits}`); powerMsg("bad", `Bloqueado: ${a.fmt(target)} está fora de ${a.limits}.`); return; }
+    W.wanted = target; W.mode = m; showWanted();
     clearTimeout(W.debounce);
-    W.debounce = setTimeout(() => { W.debounce = null; requestWatts(W.wanted); }, TAP_DEBOUNCE_MS);
+    W.debounce = setTimeout(() => { W.debounce = null; requestValue(W.wanted, m); }, TAP_DEBOUNCE_MS);
   }
   function cancelTaps() { clearTimeout(W.debounce); W.debounce = null; }
 
@@ -897,105 +983,107 @@ if (typeof module !== "undefined") module.exports = { Core, runSelfTests };
   $("btnSetWatts").onclick = () => { cancelTaps(); const raw = $("inWatts").value.trim(); requestWatts(raw === "" ? NaN : Number(raw)); };
 
   // Barra deslizante: mostra o valor enquanto arrasta, só envia ao largar ("change").
+  // Em WATTS vai de 5 a 188 (W); em Volt de 50 a 800 (centésimos de V, passo 0,1 V).
   const sl = $("slWatts");
-  sl.addEventListener("input", () => { W.dragging = true; $("slLabel").textContent = `${sl.value} W`; });
-  sl.addEventListener("change", () => { W.dragging = false; cancelTaps(); requestWatts(Number(sl.value)); });
-  sl.addEventListener("blur", () => { W.dragging = false; });
+  sl.addEventListener("input", () => {
+    const cur = currentAdj();
+    if (!W.dragging) W.dragMode = cur ? cur.m : null;
+    W.dragging = true;
+    $("slLabel").textContent = cur && cur.m === W.dragMode ? cur.a.fmt(Number(sl.value)) : "—";
+    renderEstimate();
+  });
+  sl.addEventListener("change", () => { const dm = W.dragMode; W.dragging = false; W.dragMode = null; cancelTaps(); requestValue(Number(sl.value), dm); });
+  sl.addEventListener("blur", () => { W.dragging = false; W.dragMode = null; });
   function syncSlider() {
-    const s = currentPowerStatus();
+    const cur = currentAdj();
+    const a = cur ? cur.a : ADJ[0x02];
+    $("btnMinus").textContent = a.minus; $("btnMinus").setAttribute("aria-label", a.minusAria);
+    $("btnPlus").textContent = a.plus; $("btnPlus").setAttribute("aria-label", a.plusAria);
     if (W.dragging) return;
-    if (s) { sl.value = String(Math.min(C.WATTS_MAX, Math.max(C.WATTS_MIN, s.watts))); $("slLabel").textContent = `${s.watts} W`; }
+    if (sl.step !== String(a.step) || sl.min !== String(a.min) || sl.max !== String(a.max)) {
+      sl.min = String(a.min); sl.max = String(a.max); sl.step = String(a.step);
+      sl.setAttribute("aria-label", a.sliderAria);
+    }
+    if (cur) { sl.value = String(Math.min(a.max, Math.max(a.min, cur.v))); $("slLabel").textContent = a.fmt(cur.v); }
     else $("slLabel").textContent = "—";
   }
 
   // ---------- Mudança de modo: só WATTS (02) e Volt (01) ----------
   // A trama vem SEMPRE do último estado que o mod enviou desse modo nesta ligação (state.statusByMode,
   // limpo ao ligar). TC (08/09/0a) e Bypass (0b) só aparecem em leitura. Tudo passa por checkAllowed.
+  // Com o "Modo de testes" ligado pede confirmação; desligado, muda logo. Depois lê sempre 02000000.
   const SWITCHABLE = [0x02, 0x01];
   function modeMsg(kind, text) { const el = $("modeMsg"); el.className = `banner ${kind}`; el.textContent = text; }
-  function modeValueOf(p) { return p.mode === 0x02 ? p.watts : p.raw45; }
-  function modeValueText(mode, v) { return mode === 0x02 ? `${v} W` : `${(v / 100).toFixed(2)} V`; }
-  function hexId(m) { return m.toString(16).padStart(2, "0"); }
+  function modeFrameFor(m) {
+    const st = state.statusByMode[m];
+    if (!st || !st.complete) return { why: `sem leitura nesta ligação; passe por ${modeName(m)} no mod ou use Atualizar.` };
+    try { return { frame: C.buildModeFrame(m, st), value: ADJ[m].get(st) }; }
+    catch (e) { return { why: `${modeName(m)} fora dos limites (${ADJ[m].fmt(ADJ[m].get(st))}): não envia.` }; }
+  }
 
   function renderModeButtons() {
-    const c = state.connected;
+    const c = state.connected, hints = [], frames = [];
     for (const m of SWITCHABLE) {
-      const btn = $("btnMode" + hexId(m)), hint = $("hintMode" + hexId(m)), hex = $("hexMode" + hexId(m));
-      const st = state.statusByMode[m];
-      let frame = null, why = null;
+      const btn = $("btnMode" + hexId(m));
+      const r = modeFrameFor(m);
+      const active = c && state.activeMode === m;
+      btn.setAttribute("aria-pressed", String(active));
+      btn.classList.toggle("on", active);
+      let why = null;
       if (!c) why = "Sem ligação.";
-      else if (!st || !st.complete) why = `Passe pelo modo ${C.MODES[m].name} no mod para a página ler o valor.`;
-      else { try { frame = C.buildModeFrame(m, st); } catch (e) { why = `Fora dos limites (${modeValueText(m, modeValueOf(st))}): não envia.`; } }
-      if (!why && state.locked) why = "Envios bloqueados.";
-      if (!why && !state.testMode) why = "Ligue o “Modo de testes” para usar.";
-      if (!why && state.activeMode === m) why = "Já está neste modo.";
-      if (!why && (state.modeBusy || W.running)) why = "Envio em curso…";
-      btn.disabled = !!why;
-      hint.textContent = why || `Ir para ${C.MODES[m].name} com ${modeValueText(m, modeValueOf(st))}`;
-      hex.textContent = frame ? C.toHex(frame) : "";
+      else if (active) why = "";
+      else if (r.why) why = r.why;
+      else if (state.locked) why = "Envios bloqueados.";
+      else if (state.reading) why = "A ler os valores do mod…";
+      else if (state.modeBusy || W.running) why = "Envio em curso…";
+      btn.disabled = why !== null;
+      btn.title = why || `Mudar para ${modeName(m)} com ${ADJ[m].fmt(r.value)}`;
+      if (c && !active && why) hints.push(`${modeName(m)}: ${why}`);
+      frames.push(`${modeName(m).padEnd(6)} ${r.frame ? C.toHex(r.frame) : "— " + r.why}`);
     }
-    const ro = [0x08, 0x09, 0x0a, 0x0b].map(m => {
+    $("modeHint").textContent = !c ? "Ligue ao mod para mudar de modo." : hints.join(" ");
+    $("modeFrames").textContent = frames.join("\n");
+    $("roModes").innerHTML = [0x08, 0x09, 0x0a, 0x0b].map(m => {
       const st = state.statusByMode[m];
-      const val = st && st.complete ? st.valueText : "sem leitura nesta ligação";
+      const val = st && st.complete ? st.valueText : "—";
       return `<div><span>${C.MODES[m].name}${state.activeMode === m ? " (ativo)" : ""}</span><span>${val} · só leitura</span></div>`;
-    });
-    $("roModes").innerHTML = ro.join("");
-  }
-
-  function resolveModeWait(p) {
-    const w = state.modeWait;
-    if (!w || p.kind !== "status" || !p.isReply || !p.complete) return;
-    if (w.mode != null && p.mode !== w.mode) return;
-    clearTimeout(w.timer); state.modeWait = null; w.resolve(p);
-  }
-  function waitModeReply(mode) {
-    return new Promise(resolve => {
-      const w = { mode, resolve, sawActive: null, timer: null };
-      w.timer = setTimeout(() => { if (state.modeWait === w) state.modeWait = null; resolve(null); }, VERIFY_TIMEOUT_MS);
-      state.modeWait = w;
-    });
+    }).join("");
   }
 
   async function switchMode(m) {
     if (!SWITCHABLE.includes(m)) { log("BLOQ", `mudança para 0x${hexId(m)} não permitida`); return; }
-    if (!state.connected || state.locked || state.modeBusy || W.running) return;
-    if (!state.testMode) { modeMsg("bad", "Ligue o “Modo de testes”: nada enviado."); return; }
-    const st = state.statusByMode[m];
-    if (!st || !st.complete) { modeMsg("warn", `Passe pelo modo ${C.MODES[m].name} no mod primeiro.`); return; }
-    let frame;
-    try { frame = C.buildModeFrame(m, st); } catch (e) { log("BLOQ", `modo ${C.MODES[m].name}: ${e.message}`); modeMsg("bad", `Bloqueado: ${e.message}`); return; }
-    const target = modeValueOf(st), from = C.MODES[state.activeMode] ? C.MODES[state.activeMode].name : "?";
-    const label = `modo ${from} → ${C.MODES[m].name} (${modeValueText(m, target)}, valor que o mod enviou)`;
-    state.modeBusy = true; refreshUi();
+    if (!state.connected || state.locked || state.modeBusy || state.reading || W.running) return;
+    const r = modeFrameFor(m);
+    if (!r.frame) { log("BLOQ", r.why); modeMsg("bad", r.why); return; }
+    const target = r.value, from = modeName(state.activeMode);
+    const label = `modo ${from} → ${modeName(m)} (${ADJ[m].fmt(target)}, valor que o mod enviou)`;
+    state.modeBusy = true; cancelTaps(); W.wanted = null; refreshUi();
     try {
-      const yes = await askConfirm(`${label} — modo de testes`, [frame]);
-      if (!yes) { log("INFO", "mudança de modo cancelada"); modeMsg("warn", "Cancelado."); return; }
-      if (!state.connected || state.locked) return;
-      modeMsg("warn", `A enviar ${C.MODES[m].name}…`);
-      if (!(await send(frame, label))) { if (!state.locked) lock("o envio da mudança de modo falhou."); modeMsg("bad", $("lockBanner").textContent); return; }
+      if (state.testMode) {
+        const yes = await askConfirm(`${label} — modo de testes${estimateNote(m, target)}`, [r.frame]);
+        if (!yes) { log("INFO", "mudança de modo cancelada"); modeMsg("warn", "Cancelado."); return; }
+        if (!state.connected || state.locked) return;
+      }
+      modeMsg("warn", `A mudar para ${modeName(m)}…`);
+      if (!(await send(r.frame, label))) { if (!state.locked) lock("o envio da mudança de modo falhou."); modeMsg("bad", $("lockBanner").textContent); return; }
       await sleep(300);
-      // 1) Que modo está ativo agora? (02000000; se o mod responder 37, a página pede 0200001X sozinha)
-      const wait1 = waitModeReply(null);
-      if (!(await send(C.fromHex("02000000"), "ler modo ativo após mudança"))) { if (state.modeWait) { clearTimeout(state.modeWait.timer); const r = state.modeWait.resolve; state.modeWait = null; r(null); } }
-      const now = await wait1;
+      // 1) Que modo está ativo agora?
+      const now = await ask(C.fromHex("02000000"), "ler modo ativo após mudança", { active: true });
       if (!now) { lock(`o mod não respondeu a 02000000 em ${VERIFY_TIMEOUT_MS / 1000} s.`); modeMsg("bad", $("lockBanner").textContent); return; }
       if (now.mode === m) {
-        const got = modeValueOf(now);
-        if (got !== target) { lock(`modo ${C.MODES[m].name}: pedido ${modeValueText(m, target)}, o mod devolveu ${modeValueText(m, got)}.`); modeMsg("bad", $("lockBanner").textContent); return; }
-        log("INFO", `modo mudou: ${C.MODES[m].name}, ${modeValueText(m, got)}`);
-        modeMsg("ok", `O MODO MUDOU: o mod está em ${C.MODES[m].name} com ${modeValueText(m, got)}.`);
+        const got = ADJ[m].get(now);
+        if (got !== target) { lock(`modo ${modeName(m)}: pedido ${ADJ[m].fmt(target)}, o mod devolveu ${ADJ[m].fmt(got)}.`); modeMsg("bad", $("lockBanner").textContent); return; }
+        log("INFO", `modo mudou: ${modeName(m)}, ${ADJ[m].fmt(got)}`);
+        modeMsg("ok", `Modo ${modeName(m)} confirmado pelo mod (${ADJ[m].fmt(got)}).`);
         return;
       }
-      // 2) O modo não mudou: ver se pelo menos gravou o valor desse modo.
-      const nowName = C.MODES[now.mode] ? C.MODES[now.mode].name : `0x${hexId(now.mode)}`;
-      log("AVISO", `o modo NÃO mudou: o mod continua em ${nowName}`);
-      const wait2 = waitModeReply(m);
-      if (!(await send(C.readRequestFor(m), `ler valor de ${C.MODES[m].name}`))) { if (state.modeWait) { clearTimeout(state.modeWait.timer); const r = state.modeWait.resolve; state.modeWait = null; r(null); } }
-      const saved = await wait2;
-      if (!saved) { lock(`o modo não mudou e o mod não devolveu o valor de ${C.MODES[m].name}.`); modeMsg("bad", $("lockBanner").textContent); return; }
-      const got = modeValueOf(saved);
-      if (got !== target) { lock(`o modo não mudou e ${C.MODES[m].name} tem ${modeValueText(m, got)} em vez de ${modeValueText(m, target)}.`); modeMsg("bad", $("lockBanner").textContent); return; }
-      modeMsg("warn", `O MODO NÃO MUDOU: o mod continua em ${nowName}. O valor de ${C.MODES[m].name} está em ${modeValueText(m, got)} (igual ao enviado). Como a trama leva o valor que o mod já tinha, não dá para saber se o gravou ou se a ignorou. Nada mais foi enviado.`);
+      // 2) O modo não mudou: ver o valor desse modo.
+      log("AVISO", `o modo NÃO mudou: o mod continua em ${modeName(now.mode)}`);
+      const saved = await ask(C.readRequestFor(m), `ler valor de ${modeName(m)}`, { param: m });
+      if (!saved) { lock(`o modo não mudou e o mod não devolveu o valor de ${modeName(m)}.`); modeMsg("bad", $("lockBanner").textContent); return; }
+      const got = ADJ[m].get(saved);
+      if (got !== target) { lock(`o modo não mudou e ${modeName(m)} tem ${ADJ[m].fmt(got)} em vez de ${ADJ[m].fmt(target)}.`); modeMsg("bad", $("lockBanner").textContent); return; }
+      modeMsg("warn", `O MODO NÃO MUDOU: o mod continua em ${modeName(now.mode)}. ${modeName(m)} tem ${ADJ[m].fmt(got)}. Nada mais foi enviado.`);
     } finally {
       state.modeBusy = false; refreshUi();
     }
@@ -1053,17 +1141,42 @@ if (typeof module !== "undefined") module.exports = { Core, runSelfTests };
   };
 
   // ---------- Leituras (Avançado) ----------
+  // Ao ligar: modo ativo (02000000), 36000027, leitura de WATTS (02000012) e Volt (02000011),
+  // e de novo 02000000 para confirmar que as leituras não mudaram o modo ativo. Se mudarem, bloqueia.
   async function initialReads() {
-    await send(C.fromHex("02000000"), "pedir estado");
-    await send(C.fromHex("36000027"), "pedir modo ativo");
+    if (state.reading || !state.connected) return;
+    state.reading = true; refreshUi();
+    $("initInfo").textContent = "a ler…";
+    const lines = [];
+    try {
+      const a0 = await ask(C.fromHex("02000000"), "pedir estado (modo ativo)", { active: true });
+      await send(C.fromHex("36000027"), "pedir modo ativo");
+      await sleep(400);
+      const before = a0 ? a0.mode : null;
+      lines.push(before == null ? "02000000 → sem resposta em 4 s" : `02000000 → modo ativo ${modeName(before)}`);
+      for (const m of [0x02, 0x01]) {
+        if (!state.connected || state.locked) return;
+        const req = C.readRequestFor(m);
+        const r = await ask(req, `ler ${modeName(m)} ao ligar`, { param: m });
+        lines.push(r ? `${C.toHex(req, "")} → ${modeName(m)} ${ADJ[m].fmt(ADJ[m].get(r))} (resposta ${r.cmd.toString(16).padStart(2, "0")} 00 00 ${hexId(r.sub)})` : `${C.toHex(req, "")} → sem resposta em 4 s`);
+      }
+      if (!state.connected || state.locked) return;
+      const a1 = await ask(C.fromHex("02000000"), "confirmar modo ativo", { active: true });
+      if (before == null || !a1) { lines.push("⚠ Não deu para confirmar o modo ativo (sem resposta a 02000000)."); log("AVISO", "leituras ao ligar: modo ativo por confirmar"); }
+      else if (a1.mode !== before) { lines.push(`✖ O modo ativo mudou de ${modeName(before)} para ${modeName(a1.mode)} depois das leituras.`); lock(`as leituras de WATTS/Volt mudaram o modo ativo de ${modeName(before)} para ${modeName(a1.mode)}.`); }
+      else { lines.push(`✔ 02000000 antes e depois: ${modeName(before)}. As leituras não mudaram o modo ativo.`); log("INFO", `leituras ao ligar: o modo ativo continua ${modeName(before)}`); }
+    } finally {
+      $("initInfo").textContent = lines.join("\n") || "—";
+      state.reading = false; refreshUi();
+    }
   }
   $("btnRefresh").onclick = initialReads;
-  $("btnReadActive").onclick = () => { if (C.MODES[state.activeMode] && !C.MODES[state.activeMode].readOnly) send(C.readRequestFor(state.activeMode), "ler parâmetros do modo ativo"); };
+  $("btnReadActive").onclick = () => { const m = state.activeMode; if (C.MODES[m] && !C.MODES[m].readOnly) ask(C.readRequestFor(m), "ler parâmetros do modo ativo", { param: m }); };
   for (const m of Object.keys(C.MODES).map(Number).filter(m => !C.MODES[m].absent && !C.MODES[m].readOnly)) {
     const b = document.createElement("button");
     b.textContent = `${C.toHex(C.readRequestFor(m), "")} · ${C.MODES[m].name}`;
     b.disabled = true;
-    b.onclick = () => send(C.readRequestFor(m), `ler parâmetros: ${C.MODES[m].name}`);
+    b.onclick = () => ask(C.readRequestFor(m), `ler parâmetros: ${C.MODES[m].name}`, { param: m });
     $("advReads").appendChild(b);
   }
 
@@ -1071,8 +1184,7 @@ if (typeof module !== "undefined") module.exports = { Core, runSelfTests };
   function onDisconnected() {
     state.connected = false; state.txChar = null; state.findPlaying = false;
     cancelTaps(); W.wanted = null; W.queued = null;
-    if (state.pending) { clearTimeout(state.pending.timer); const r = state.pending.resolve; state.pending = null; r(null); }
-    if (state.modeWait) { clearTimeout(state.modeWait.timer); const r = state.modeWait.resolve; state.modeWait = null; r(null); }
+    cancelExpect();
     closeConfirm(false);
     $("mMode").textContent = "Desligado";
     log("INFO", "desligado");
@@ -1130,7 +1242,7 @@ if (typeof module !== "undefined") module.exports = { Core, runSelfTests };
 
   // ---------- PWA ----------
   // Versão mostrada no topo. Tem de acompanhar VERSION em sw.js ("mod-ble-" + APP_VERSION).
-  const APP_VERSION = "dev-modos-2";
+  const APP_VERSION = "dev-modos-3";
   $("appVer").textContent = APP_VERSION;
   let installPrompt = null;
   window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installPrompt = e; $("btnInstall").classList.remove("hidden"); });
