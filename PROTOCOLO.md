@@ -167,7 +167,7 @@ Fonte: `smali_classes2/.../util/MyUtil.smali` → `Make_CRC([B)`.
 | Envio (hex) | Significado | Resposta esperada | Fonte |
 |---|---|---|---|
 | `02000000` | Pedir estado / modo atual (enviado ao abrir "Control") | `03 00 00 MM …` ou `07 00 00 MM …`. 🟢 No mod real: `03 00 00 02 …`, trama de estado completa com 20 bytes | `ControlDeviceActivity.initView` |
-| `36000027` | Pedir o modo ativo | `37 00 00 MM` → a app pede de seguida os parâmetros desse modo | `ControlDevice1Fragment` (`firstGet`, `showDeviceNotifyData`) |
+| `36000027` | Pedir o modo ativo (segundo a app) | `37 00 00 MM` segundo a app. ⚠️ **No mod real o byte 3 não é o modo** (§1.17) | `ControlDevice1Fragment` (`firstGet`, `showDeviceNotifyData`) |
 | `02000011` | Pedir parâmetros do modo **Voltagem** | `03 00 00 11 …` | `ControlDevice3Fragment` |
 | `02000012`…`02000017` | Pedir parâmetros dos modos de **potência** Normal, S, H, DL, MTL, App | `03 00 00 12`…`17 …` | `ControlDevice1Fragment.postOne` |
 | `02000018`…`0200001A` | Pedir parâmetros dos modos de **temperatura** | `03 00 00 18`…`1A …` | `ControlDevice2Fragment` |
@@ -313,7 +313,9 @@ Esta trama é agora um autoteste da página (`index.html`).
 | CRC-16/MODBUS em little-endian nas tramas recebidas (`03…`, `31…`) e na trama `04` enviada | 🟢 confirmado |
 | `02000000` → trama de estado `03 00 00 MM` de 20 bytes (layout §1.5) | 🟢 confirmado, com captura |
 | Duas baterias (bytes 14 e 15, níveis 0–6) | 🟢 confirmado, com captura |
-| `36000027` → `37 00 00 MM` (modo ativo) | 🟢 a página depende disto para mostrar os watts; funcionou |
+| `36000027` → `37 00 00 02 0a 00…` com o mod em TC SS | 🔴 **o byte 3 NÃO é o modo ativo**: é `02` com o mod em TC SS. ⚠️ Hipótese: o byte 4 é o modo. Desde a dev-modos-6, a página não usa o `37` (§1.17) |
+| `04 …` → `05 00 00 … 61 29` | 🟢 o mod indica que recebeu o comando `04` (§1.17) |
+| `04` muda o modo: WATTS, Volt, TC SS, TC Ni e TC Ti, com os bytes 4–8 iguais depois do envio | 🟢 confirmado no mod real (§1.17) |
 | `0200001X` → `03 …` do modo X com o valor atual | 🟢 funcionou; byte 3 ❓ |
 | `04 00 00 0M PP 00×13 CRC`, 5–188 W, num só envio | 🟢 confirmado (modo em uso) |
 | `04 00 00 02 …` / `04 00 00 01 …` mudam o modo ativo entre WATTS e Volt | 🟢 confirmado (§1.14) |
@@ -448,7 +450,7 @@ A proposta mantém o valor principal, o byte 6 e os bytes 7–8 tal como o mod o
 
 ### 1.15 Página dev-modos-3: Volt e leituras ao ligar (2026-12-22)
 
-- **Ao ligar:** a página envia `02000000`, `36000027`, `02000012` (WATTS) e `02000011` (Volt), e depois outra vez `02000000`.
+- **Ao ligar:** a página envia `02000000`, `36000027`, `02000012` (WATTS) e `02000011` (Volt), e depois outra vez `02000000`. *(Na dev-modos-6 juntam-se as leituras de TC, §1.17.)*
   - Se o modo ativo depois das leituras não for o mesmo de antes, **bloqueia**.
   - O resultado aparece em Avançado → "Leituras ao ligar", com o byte 3 de cada resposta (`1X` ou `0X`, que continua ❓).
 - **Respostas a `0200001M`:** a página trata-as sempre como leitura de parâmetros e não muda o modo ativo no ecrã, mesmo que o byte 3 venha `0M`. Os pedidos com resposta esperada são feitos um de cada vez.
@@ -484,6 +486,23 @@ A proposta mantém o valor principal, o byte 6 e os bytes 7–8 tal como o mod o
   - se algum mudar, bloqueia e mostra os dois valores.
 - **Bypass `0b`:** continua só em leitura e nunca é enviado.
 - 🧪 **Ainda não testado no mod real:** se o `04` de TC muda o modo, como faz em WATTS e Volt.
+
+---
+
+### 1.17 Teste no mod real: todos os modos e o erro do `37` (dev-modos-6) 🟢 (2026-12-22)
+
+**Teste do utilizador com a dev-modos-5:**
+- 🟢 **WATTS (`02`), Volt (`01`), TC SS (`0a`), TC Ni (`08`) e TC Ti (`09`)** mudam pela página. Em todos, os bytes 4–8 lidos depois do envio são iguais aos enviados.
+- 🟢 **`05 00 00 … 61 29`** chega depois de um `04`: o mod recebeu o comando. A página mostra "recebido (05)", mas a confirmação continua a ser a leitura do estado (`02000000` / `0200001M`). Faltam os bytes do meio desta trama: não estavam no texto recebido.
+- 🔴 **ERRO da página (dev-modos-5 e anteriores).** Com o mod em TC SS, `36000027` devolveu `37 00 00 02 0a 00…`. A página leu o byte 3 (`02`) como modo ativo e assumiu WATTS.
+  - ⚠️ **Hipótese:** o byte 4 do `37` é o modo (`0a` = TC SS neste caso). A página só o regista no log.
+  - Isto contradiz a app original, que lê o byte 3 (tabela da §1.5). Fica a valer o mod real.
+
+**O que mudou na página (dev-modos-6):**
+- **Modo ativo:** vem **só** da resposta `03` a um `02000000` que a página pediu, e das notificações `07`. O `37` nunca muda o modo, e um `03` sem pedido à espera também não.
+- **Ao ligar:** os controlos de valor e os botões de modo ficam inativos até chegar a resposta `03` ao `02000000`.
+- **Leituras ao ligar:** `02000000`, `36000027` (só registado), `02000012`, `02000011`, `02000018`, `02000019`, `0200001a` e outra vez `02000000`. Se o modo ativo mudar, bloqueia.
+- **Bypass:** continua só em leitura. Não há controlos para os bytes 7–8 (TCR = hipótese, §1.16).
 
 ---
 
